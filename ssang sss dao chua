@@ -1,0 +1,3016 @@
+--[[
+	SSS Hub V3.0
+	Dùng trong map riêng để quay video thử thách.
+
+	V4.1: tab 18+ (Cấm) hiện mèo + chữ dọa giả rồi tự kick (chỉ là hiệu ứng).
+	V4.0: màn hình mở đầu chạy code xanh kiểu hacker (chỉ trang trí, bấm để bỏ qua).
+	V3.9: nhóm "Mọi người đều thấy" (tự động nhảy, lướt vòng tròn, lắc lư).
+	V3.8: tab Hiệu Ứng FE (animation siêu tốc, lộn nhào, trọng lực, hóa ma, đầu to, disco, camera nhún theo nhạc, pháo giấy, mưa emoji, chữ trên đầu).
+	V3.7: đa ngôn ngữ (32 thứ tiếng) trong Cài Đặt > Ngôn ngữ, tự nhớ lựa chọn.
+	V3.6: thêm các chức năng từ Dua2dev Hub viết lại bên trong Hub (Nhìn trong bóng tối, Xóa sương mù,
+	Đứng trên không, Xray, ESP NPC, Gom NPC, Tương tác nhanh, Theo dõi, Dịch chuyển, Dụng cụ TP, Nhân đôi dụng cụ, viền Hub).
+	V3.5: vá lỗi Thân Cầu Vồng tô nhầm đồ cầm tay, hết spam thông báo khi xóa Hub (R6),
+	kéo thả không rò kết nối, nút Xóa Hub luôn bấm được. Mới: Xuyên tường, Nhảy vô hạn,
+	Checkpoint (F7 lưu / F8 quay lại), Dải điện ảnh, Làm mờ nền (DoF), Hiện FPS, phím tắt F6 cho đồng hồ.
+
+	Cập nhật so với V2:
+	- Kéo thả tự viết (chuột + cảm ứng), thay cho Draggable đã lỗi thời
+	- Vật phẩm Backpack Mèo không còn mất khi chết / hồi sinh
+	- Ảnh cho Skybox, Decal, Aura, Tool dùng rbxassetid (ảnh giao diện vẫn dùng rbxthumb)
+	- Quản lý kết nối tập trung (Maid), không còn rò sự kiện
+	- Thông báo xếp chồng, phím tắt ẩn/hiện Hub (RightShift)
+	- Mới: tab Backpack, tab Quay Phim, Đồng hồ thử thách, Trail, Thân cầu vồng,
+	  Đổi kích cỡ nhân vật, Xoay nhân vật, FOV camera, Ẩn UI Roblox,
+	  Đèn Pin, Pháo Hoa, thêm Shader / Aura / chỉnh giờ trong ngày
+]]
+
+-----------------------------------------
+-- 0. DỊCH VỤ, CẤU HÌNH, TIỆN ÍCH
+-----------------------------------------
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+local TextChatService = game:GetService("TextChatService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local StarterGui = game:GetService("StarterGui")
+local Debris = game:GetService("Debris")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local Config = {
+	HubName = "SSS Hub",
+	Version = "V4.1",
+	Intro = true, -- màn hình mở đầu chạy code xanh (chỉ để trang trí). Đặt false để tắt
+	ToggleKey = Enum.KeyCode.RightShift,
+	-- Ảnh cho giao diện (ImageLabel / ImageButton)
+	GuiImage = "rbxthumb://type=Asset&id=98790516710402&w=420&h=420",
+	-- Ảnh cho Skybox / Decal / Particle / Tool.
+	-- Dùng thumbnail nên ID Decal hay ID Image đều ra được ảnh.
+	-- Nếu vẫn không hiện: đổi thành "rbxassetid://ID_ẢNH" (ID của Image, không phải Decal)
+	WorldImage = "rbxthumb://type=Asset&id=98790516710402&w=420&h=420",
+	Accent = Color3.fromRGB(50, 120, 220),
+	AccentLight = Color3.fromRGB(90, 170, 255),
+	Gold = Color3.fromRGB(255, 215, 0),
+}
+local CustomImageID = Config.GuiImage
+local CatImage = Config.WorldImage
+
+local TweenFast   = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TweenSmooth = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local TweenClose  = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+-- Xóa bản cũ nếu chạy lại script
+for _, n in ipairs({ "SSSHub_V2", "SSSHub_V3", "SangFly", "SSS_BackpackMeo", "SSS_Intro", "SSS_Scare" }) do
+	local old = PlayerGui:FindFirstChild(n)
+	if old then old:Destroy() end
+end
+
+-- Tạo Instance gọn: New("Frame", { Size = ... }, parent)
+local function New(class, props, parent)
+	local o = Instance.new(class)
+	if props then
+		for k, v in pairs(props) do o[k] = v end
+	end
+	if parent then o.Parent = parent end
+	return o
+end
+
+-- Icon mèo tròn nhỏ để gắn vào mọi chỗ trên giao diện
+local function CatIcon(parent, size, position, anchor)
+	local img = New("ImageLabel", {
+		Name = "CatIcon",
+		Size = UDim2.new(0, size, 0, size),
+		Position = position,
+		AnchorPoint = anchor or Vector2.zero,
+		BackgroundTransparency = 1,
+		Image = CustomImageID,
+		ScaleType = Enum.ScaleType.Crop,
+	}, parent)
+	New("UICorner", { CornerRadius = UDim.new(1, 0) }, img)
+	return img
+end
+
+-- Gom toàn bộ kết nối để ngắt một lần khi xóa Hub
+local Maid = { list = {} }
+function Maid.add(conn)
+	table.insert(Maid.list, conn)
+	return conn
+end
+function Maid.clean()
+	for _, c in ipairs(Maid.list) do
+		pcall(function() c:Disconnect() end)
+	end
+	table.clear(Maid.list)
+end
+
+-- Kéo thả bằng chuột + cảm ứng. Trả về: hàm "đã kéo chưa" và kết nối InputChanged
+local function MakeDraggable(handle, target)
+	target = target or handle
+	local dragging, dragStart, startPos = false, nil, nil
+	local moved = false
+
+	Maid.add(handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = target.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end))
+
+	local conn = UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - dragStart
+			if d.Magnitude > 6 then moved = true end
+			if moved then
+				target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+					startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end
+	end)
+
+	return function() return moved end, conn
+end
+
+-----------------------------------------
+-- 1. SCREENGUI + THÔNG BÁO
+-----------------------------------------
+local ScreenGui = New("ScreenGui", {
+	Name = "SSSHub_V3",
+	ResetOnSpawn = false,
+	DisplayOrder = 10,
+}, PlayerGui)
+
+local NotifyHolder = New("Frame", {
+	Name = "NotifyHolder",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 16),
+	Size = UDim2.new(0, 280, 0, 200),
+	BackgroundTransparency = 1,
+	ZIndex = 50,
+}, ScreenGui)
+New("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, NotifyHolder)
+
+local function Notify(text)
+	local lbl = New("TextLabel", {
+		Size = UDim2.new(0, 280, 0, 34),
+		BackgroundColor3 = Color3.fromRGB(25, 25, 35),
+		BackgroundTransparency = 0.15,
+		Text = text,
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		TextWrapped = true,
+	}, NotifyHolder)
+	New("UICorner", { CornerRadius = UDim.new(0, 8) }, lbl)
+	New("UIStroke", { Color = Config.Gold, Thickness = 1, Transparency = 0.5 }, lbl)
+	task.delay(2.2, function()
+		if lbl then lbl:Destroy() end
+	end)
+end
+
+-----------------------------------------
+-- 2. NÚT NỔI + KHUNG CHÍNH
+-----------------------------------------
+local FloatingBtn = New("ImageButton", {
+	Name = "FloatingBtn",
+	Position = UDim2.new(0, 20, 0.5, -25),
+	Size = UDim2.new(0, 50, 0, 50),
+	BackgroundColor3 = Color3.fromRGB(25, 25, 35),
+	Image = CustomImageID,
+	ScaleType = Enum.ScaleType.Crop,
+	Active = true,
+}, ScreenGui)
+New("UICorner", { CornerRadius = UDim.new(1, 0) }, FloatingBtn)
+New("UIStroke", { Thickness = 2, Color = Config.Gold }, FloatingBtn)
+
+local Background = New("ImageLabel", {
+	Name = "Background",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
+	Size = UDim2.new(0, 0, 0, 0),
+	BackgroundColor3 = Color3.fromRGB(25, 25, 35),
+	BackgroundTransparency = 0.1,
+	BorderSizePixel = 0,
+	Image = CustomImageID,
+	ScaleType = Enum.ScaleType.Crop,
+	ClipsDescendants = true,
+	Active = true,
+}, ScreenGui)
+New("UICorner", { CornerRadius = UDim.new(0, 12) }, Background)
+
+local Title = New("TextLabel", {
+	Name = "Title",
+	Size = UDim2.new(0, 200, 0, 40),
+	Position = UDim2.new(0, 52, 0, 5),
+	BackgroundTransparency = 1,
+	Text = Config.HubName .. " " .. Config.Version,
+	TextColor3 = Config.Gold,
+	TextSize = 22,
+	Font = Enum.Font.GothamBlack,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, Background)
+New("UIStroke", { Thickness = 2, Color = Color3.fromRGB(0, 0, 0) }, Title)
+CatIcon(Background, 34, UDim2.new(0, 12, 0, 8), Vector2.zero)
+
+-- Vùng kéo thả (thanh tiêu đề)
+local DragHandle = New("Frame", {
+	Name = "DragHandle",
+	Size = UDim2.new(1, -130, 0, 45),
+	BackgroundTransparency = 1,
+	Active = true,
+}, Background)
+Title.Parent = nil
+Title.Parent = Background -- đưa chữ lên trên vùng kéo
+
+local _, bgDragConn = MakeDraggable(DragHandle, Background)
+Maid.add(bgDragConn)
+local floatMoved, floatDragConn = MakeDraggable(FloatingBtn)
+Maid.add(floatDragConn)
+
+local function CreateTopBtn(text, posOffset, color)
+	local btn = New("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, posOffset, 0, 10),
+		Size = UDim2.new(0, 30, 0, 30),
+		BackgroundColor3 = color,
+		Text = text,
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+	}, Background)
+	New("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
+	return btn
+end
+
+local CloseBtn = CreateTopBtn("X", -10, Color3.fromRGB(200, 50, 50))
+local ZoomBtn  = CreateTopBtn("+", -46, Color3.fromRGB(50, 130, 200))
+local HideBtn  = CreateTopBtn("-", -82, Color3.fromRGB(100, 100, 115))
+
+-----------------------------------------
+-- 3. HỆ THỐNG TAB
+-----------------------------------------
+local TabSidebar = New("ScrollingFrame", {
+	Name = "TabSidebar",
+	BorderSizePixel = 0,
+	ScrollBarThickness = 3,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	Position = UDim2.new(0, 10, 0, 50),
+	Size = UDim2.new(0, 135, 1, -60),
+	BackgroundColor3 = Color3.fromRGB(15, 15, 20),
+	BackgroundTransparency = 0.35,
+}, Background)
+New("UICorner", { CornerRadius = UDim.new(0, 8) }, TabSidebar)
+New("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, TabSidebar)
+New("UIPadding", { PaddingTop = UDim.new(0, 8) }, TabSidebar)
+
+local ContentContainer = New("Frame", {
+	Name = "ContentContainer",
+	Position = UDim2.new(0, 155, 0, 50),
+	Size = UDim2.new(1, -165, 1, -60),
+	BackgroundColor3 = Color3.fromRGB(15, 15, 20),
+	BackgroundTransparency = 0.45,
+	ClipsDescendants = true,
+}, Background)
+New("UICorner", { CornerRadius = UDim.new(0, 8) }, ContentContainer)
+
+-----------------------------------------
+-- 4. SANG FLY
+-----------------------------------------
+local SangFly = {
+	gui = nil, flying = false, up = false, down = false,
+	speed = 1, bv = nil, bg = nil, flyConn = nil, dragConn = nil,
+}
+
+local function SangFly_StopFly()
+	SangFly.flying = false
+	if SangFly.flyConn then SangFly.flyConn:Disconnect() SangFly.flyConn = nil end
+	if SangFly.bv then SangFly.bv:Destroy() SangFly.bv = nil end
+	if SangFly.bg then SangFly.bg:Destroy() SangFly.bg = nil end
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = false end
+end
+
+local function SangFly_StartFly()
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+	SangFly_StopFly()
+	SangFly.flying = true
+	hum.PlatformStand = true
+
+	local bv = New("BodyVelocity", { MaxForce = Vector3.new(1e9, 1e9, 1e9), Velocity = Vector3.zero }, hrp)
+	SangFly.bv = bv
+	local bg = New("BodyGyro", { MaxTorque = Vector3.new(1e9, 1e9, 1e9), P = 9e4 }, hrp)
+	SangFly.bg = bg
+
+	SangFly.flyConn = RunService.RenderStepped:Connect(function()
+		local cam = workspace.CurrentCamera
+		bg.CFrame = cam.CFrame
+		local vel = Vector3.zero
+		local dir = hum.MoveDirection
+		if dir.Magnitude > 0 then
+			local look = cam.CFrame.LookVector
+			local right = cam.CFrame.RightVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			local flatRight = Vector3.new(right.X, 0, right.Z)
+			local fwd = flatLook.Magnitude > 0 and dir:Dot(flatLook.Unit) or 0
+			local side = flatRight.Magnitude > 0 and dir:Dot(flatRight.Unit) or 0
+			vel = look * fwd + right * side
+		end
+		if SangFly.up then vel = vel + Vector3.new(0, 1, 0) end
+		if SangFly.down then vel = vel - Vector3.new(0, 1, 0) end
+		bv.Velocity = vel * SangFly.speed * 50
+	end)
+end
+
+local function CloseSangFly()
+	SangFly_StopFly()
+	SangFly.up = false
+	SangFly.down = false
+	if SangFly.dragConn then SangFly.dragConn:Disconnect() SangFly.dragConn = nil end
+	if SangFly.gui then SangFly.gui:Destroy() SangFly.gui = nil end
+end
+
+-- Hồi sinh thì tự tắt bay
+Maid.add(LocalPlayer.CharacterAdded:Connect(function()
+	SangFly_StopFly()
+	if SangFly.gui then
+		local fb = SangFly.gui:FindFirstChild("FlyBtnRef")
+		if fb and fb.Value then fb.Value.Text = "fly" end
+	end
+end))
+
+local function OpenSangFly()
+	if SangFly.gui then return end
+
+	local gui = New("ScreenGui", { Name = "SangFly", ResetOnSpawn = false }, PlayerGui)
+	SangFly.gui = gui
+
+	local main = New("ImageLabel", {
+		Size = UDim2.new(0, 240, 0, 120),
+		Position = UDim2.new(0, 90, 0.4, 0),
+		BackgroundColor3 = Color3.fromRGB(25, 25, 35),
+		BackgroundTransparency = 0.1,
+		BorderSizePixel = 0,
+		Image = CustomImageID,
+		ScaleType = Enum.ScaleType.Crop,
+		ClipsDescendants = true,
+	}, gui)
+	New("UICorner", { CornerRadius = UDim.new(0, 10) }, main)
+
+	local function makeBtn(parent, text, x, y, w, color, textSize)
+		local b = New("TextButton", {
+			Size = UDim2.new(0, w, 0, 40),
+			Position = UDim2.new(0, x, 0, y),
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.75,
+			Text = text,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextStrokeTransparency = 0.3,
+			TextStrokeColor3 = Color3.new(0, 0, 0),
+			TextSize = textSize or 18,
+			Font = Enum.Font.GothamBold,
+			BorderSizePixel = 0,
+		}, parent)
+		New("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.4 }, b)
+		return b
+	end
+
+	local closeBtn = makeBtn(main, "X", 0, 0, 60, Color3.fromRGB(220, 30, 0), 24)
+	local miniBtn  = makeBtn(main, "-", 60, 0, 60, Color3.fromRGB(190, 150, 230), 24)
+	local dragBar  = makeBtn(main, "SANG FLY (kéo)", 120, 0, 120, Color3.fromRGB(240, 40, 240), 12)
+	dragBar.AutoButtonColor = false
+
+	local body = New("Frame", {
+		Size = UDim2.new(0, 240, 0, 80),
+		Position = UDim2.new(0, 0, 0, 40),
+		BackgroundTransparency = 1,
+	}, main)
+
+	local upBtn   = makeBtn(body, "UP", 0, 0, 60, Color3.fromRGB(80, 255, 150))
+	local plusBtn = makeBtn(body, "+", 60, 0, 60, Color3.fromRGB(120, 140, 255), 24)
+	local title   = makeBtn(body, "SANG FLY V1.0", 120, 0, 120, Color3.fromRGB(240, 40, 240), 14)
+	title.Active = false
+	title.AutoButtonColor = false
+
+	local downBtn    = makeBtn(body, "DOWN", 0, 40, 60, Color3.fromRGB(220, 255, 100))
+	local minusBtn   = makeBtn(body, "-", 60, 40, 60, Color3.fromRGB(120, 255, 255), 24)
+	local speedLabel = makeBtn(body, tostring(SangFly.speed), 120, 40, 60, Color3.fromRGB(255, 90, 0), 24)
+	speedLabel.Active = false
+	speedLabel.AutoButtonColor = false
+	local flyBtn = makeBtn(body, "fly", 180, 40, 60, Color3.fromRGB(255, 240, 40))
+
+	New("ObjectValue", { Name = "FlyBtnRef", Value = flyBtn }, gui)
+
+	local _, dconn = MakeDraggable(dragBar, main)
+	SangFly.dragConn = dconn
+
+	flyBtn.MouseButton1Click:Connect(function()
+		if SangFly.flying then
+			SangFly_StopFly()
+			flyBtn.Text = "fly"
+		else
+			SangFly_StartFly()
+			if SangFly.flying then flyBtn.Text = "ON" end
+		end
+	end)
+
+	plusBtn.MouseButton1Click:Connect(function()
+		SangFly.speed = math.min(SangFly.speed + 1, 20)
+		speedLabel.Text = tostring(SangFly.speed)
+	end)
+	minusBtn.MouseButton1Click:Connect(function()
+		SangFly.speed = math.max(SangFly.speed - 1, 1)
+		speedLabel.Text = tostring(SangFly.speed)
+	end)
+
+	upBtn.MouseButton1Down:Connect(function() SangFly.up = true end)
+	upBtn.MouseButton1Up:Connect(function() SangFly.up = false end)
+	upBtn.MouseLeave:Connect(function() SangFly.up = false end)
+	downBtn.MouseButton1Down:Connect(function() SangFly.down = true end)
+	downBtn.MouseButton1Up:Connect(function() SangFly.down = false end)
+	downBtn.MouseLeave:Connect(function() SangFly.down = false end)
+
+	miniBtn.MouseButton1Click:Connect(function()
+		body.Visible = not body.Visible
+		miniBtn.Text = body.Visible and "-" or "+"
+	end)
+
+	closeBtn.MouseButton1Click:Connect(CloseSangFly)
+end
+
+local function ToggleSangFly()
+	if SangFly.gui then CloseSangFly() else OpenSangFly() end
+end
+
+-----------------------------------------
+-- 5. HỒI SINH + TÍNH NĂNG NHÂN VẬT
+-----------------------------------------
+-- Các hàm đăng ký ở đây sẽ chạy lại 1 giây sau mỗi lần hồi sinh
+local RespawnHooks = {}
+local function OnRespawn(fn) table.insert(RespawnHooks, fn) end
+Maid.add(LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(1)
+	for _, fn in ipairs(RespawnHooks) do
+		task.spawn(function() pcall(fn) end)
+	end
+end))
+
+local function GetHumanoid()
+	local char = LocalPlayer.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function GetRoot()
+	local char = LocalPlayer.Character
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local Features = { speed = nil, jump = nil, invisible = false, god = false }
+local origTransparency = setmetatable({}, { __mode = "k" })
+
+-- Giữ tốc độ / sức nhảy mỗi khung hình (phòng game tự reset lại)
+Maid.add(RunService.Heartbeat:Connect(function()
+	local hum = GetHumanoid()
+	if not hum then return end
+	if Features.speed then hum.WalkSpeed = Features.speed end
+	if Features.jump then
+		hum.UseJumpPower = true
+		hum.JumpPower = Features.jump
+	end
+	if Features.god then
+		hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+		hum.MaxHealth = math.huge
+		hum.Health = math.huge
+	end
+end))
+
+local function SetSpeed(v)
+	local hum = GetHumanoid()
+	if v <= 16 then
+		Features.speed = nil
+		if hum then hum.WalkSpeed = 16 end
+	else
+		Features.speed = v
+	end
+end
+
+local function SetJump(v)
+	local hum = GetHumanoid()
+	if v <= 50 then
+		Features.jump = nil
+		if hum then hum.UseJumpPower = true hum.JumpPower = 50 end
+	else
+		Features.jump = v
+	end
+end
+
+-- Tàng hình (chỉ trên máy bạn)
+local function ApplyInvisible(on)
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") or d:IsA("Decal") then
+			if on then
+				if origTransparency[d] == nil then origTransparency[d] = d.Transparency end
+				d.Transparency = 1
+			elseif origTransparency[d] ~= nil then
+				d.Transparency = origTransparency[d]
+				origTransparency[d] = nil
+			end
+		end
+	end
+end
+OnRespawn(function()
+	if Features.invisible then ApplyInvisible(true) end
+end)
+
+local function SetGod(on)
+	Features.god = on
+	local hum = GetHumanoid()
+	if not hum then return end
+	if not on then
+		hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+		hum.MaxHealth = 100
+		hum.Health = 100
+	end
+end
+
+-- Aimbot (hỗ trợ ngắm để test trong map riêng)
+local aimConn = nil
+local AimFov = 200
+
+local function GetAimTarget()
+	local cam = workspace.CurrentCamera
+	local center = cam.ViewportSize / 2
+	local best, bestDist = nil, AimFov
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local head = plr.Character:FindFirstChild("Head")
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if head and hum and hum.Health > 0 then
+				local pos, onScreen = cam:WorldToViewportPoint(head.Position)
+				if onScreen then
+					local d = (Vector2.new(pos.X, pos.Y) - center).Magnitude
+					if d < bestDist then
+						best, bestDist = head, d
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function SetAimbot(on)
+	if aimConn then aimConn:Disconnect() aimConn = nil end
+	if on then
+		aimConn = RunService.RenderStepped:Connect(function()
+			local target = GetAimTarget()
+			if target then
+				local cam = workspace.CurrentCamera
+				cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, target.Position), 0.35)
+			end
+		end)
+	end
+end
+
+local function CleanupFeatures()
+	SetAimbot(false)
+	SetGod(false)
+	SetSpeed(16)
+	SetJump(50)
+	Features.invisible = false
+	ApplyInvisible(false)
+end
+
+-----------------------------------------
+-- 6. SHADER
+-----------------------------------------
+local ShaderOrig = {}
+for _, k in ipairs({ "Brightness", "ClockTime", "Ambient", "OutdoorAmbient", "FogEnd", "FogStart", "FogColor" }) do
+	ShaderOrig[k] = Lighting[k]
+end
+
+local function ClearShaderFx()
+	for _, n in ipairs({ "SSS_CC", "SSS_Bloom", "SSS_Rays" }) do
+		local o = Lighting:FindFirstChild(n)
+		if o then o:Destroy() end
+	end
+end
+
+local function ResetShader()
+	ClearShaderFx()
+	for k, v in pairs(ShaderOrig) do Lighting[k] = v end
+end
+
+local function ApplyShader(p)
+	ClearShaderFx()
+	Lighting.Brightness = p.brightness
+	Lighting.ClockTime = p.clock
+	Lighting.Ambient = p.ambient
+	Lighting.OutdoorAmbient = p.ambient
+	if p.fogEnd then
+		Lighting.FogStart = 0
+		Lighting.FogEnd = p.fogEnd
+		Lighting.FogColor = p.fogColor or p.ambient
+	else
+		Lighting.FogStart = ShaderOrig.FogStart
+		Lighting.FogEnd = ShaderOrig.FogEnd
+		Lighting.FogColor = ShaderOrig.FogColor
+	end
+
+	New("ColorCorrectionEffect", {
+		Name = "SSS_CC", TintColor = p.tint, Saturation = p.saturation, Contrast = p.contrast,
+	}, Lighting)
+	New("BloomEffect", {
+		Name = "SSS_Bloom", Intensity = p.bloom, Size = 24, Threshold = 1.5,
+	}, Lighting)
+	if p.rays and p.rays > 0 then
+		New("SunRaysEffect", { Name = "SSS_Rays", Intensity = p.rays, Spread = 0.8 }, Lighting)
+	end
+end
+
+local ShaderPresets = {
+	{ name = "Hoàng Hôn", brightness = 2, clock = 17.5, ambient = Color3.fromRGB(120, 80, 70),
+	  tint = Color3.fromRGB(255, 200, 160), saturation = 0.2, contrast = 0.1, bloom = 0.6, rays = 0.1 },
+	{ name = "Đêm Trăng", brightness = 1, clock = 0, ambient = Color3.fromRGB(40, 50, 90),
+	  tint = Color3.fromRGB(170, 190, 255), saturation = -0.1, contrast = 0.15, bloom = 0.4, rays = 0 },
+	{ name = "Rực Rỡ", brightness = 3, clock = 14, ambient = Color3.fromRGB(110, 110, 110),
+	  tint = Color3.fromRGB(255, 255, 255), saturation = 0.5, contrast = 0.1, bloom = 0.8, rays = 0.15 },
+	{ name = "Điện Ảnh (Cinematic)", brightness = 2, clock = 15, ambient = Color3.fromRGB(90, 85, 80),
+	  tint = Color3.fromRGB(255, 235, 210), saturation = -0.15, contrast = 0.25, bloom = 0.5, rays = 0.05 },
+	{ name = "Vaporwave", brightness = 2, clock = 19, ambient = Color3.fromRGB(150, 80, 200),
+	  tint = Color3.fromRGB(255, 170, 255), saturation = 0.6, contrast = 0.15, bloom = 0.9, rays = 0.1 },
+	{ name = "Kinh Dị", brightness = 0.5, clock = 0, ambient = Color3.fromRGB(30, 10, 10),
+	  tint = Color3.fromRGB(255, 170, 170), saturation = -0.4, contrast = 0.3, bloom = 0.3, rays = 0,
+	  fogEnd = 150, fogColor = Color3.fromRGB(20, 0, 0) },
+	{ name = "Hoạt Hình (Cartoon)", brightness = 3, clock = 13, ambient = Color3.fromRGB(140, 140, 140),
+	  tint = Color3.fromRGB(255, 255, 255), saturation = 0.8, contrast = 0.2, bloom = 0.3, rays = 0.1 },
+	{ name = "Sương Mù Buổi Sáng", brightness = 2, clock = 7, ambient = Color3.fromRGB(150, 150, 160),
+	  tint = Color3.fromRGB(230, 240, 255), saturation = -0.05, contrast = 0.05, bloom = 0.3, rays = 0.2,
+	  fogEnd = 400, fogColor = Color3.fromRGB(200, 210, 225) },
+}
+
+-----------------------------------------
+-- 7. VISUAL: LỬA, AURA, SKYBOX, DECAL, TRAIL, CẦU VỒNG, ESP, AVATAR
+-----------------------------------------
+local SparkleTex = "rbxasset://textures/particles/sparkles_main.dds"
+local Visual = { fire = false, aura = nil, sky = false, decal = false }
+local visualFires = {}
+local visualAura = {}
+local rainbowConn = nil
+local savedSkies = {}
+local decalList = {}
+
+-- Lửa bảy màu
+local function ClearFire()
+	for _, f in ipairs(visualFires) do
+		if f then f:Destroy() end
+	end
+	table.clear(visualFires)
+	if rainbowConn then rainbowConn:Disconnect() rainbowConn = nil end
+end
+
+local function ApplyFire()
+	ClearFire()
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, part in ipairs(char:GetChildren()) do
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+			local fire = New("Fire", { Name = "SSS_Fire", Size = 6, Heat = 10 }, part)
+			table.insert(visualFires, fire)
+		end
+	end
+	rainbowConn = RunService.RenderStepped:Connect(function()
+		local h = (os.clock() * 0.5) % 1
+		for _, f in ipairs(visualFires) do
+			if f.Parent then
+				f.Color = Color3.fromHSV(h, 1, 1)
+				f.SecondaryColor = Color3.fromHSV((h + 0.2) % 1, 1, 1)
+			end
+		end
+	end)
+end
+
+-- Aura (hạt phát sáng quanh nhân vật)
+local AuraPresets = {
+	{ name = "Aura Cầu Vồng", texture = SparkleTex, rainbow = true, rate = 40, size = 1.2, speed = 4, life = 1.5 },
+	{ name = "Aura Mèo", texture = CatImage, rate = 6, size = 1.8, speed = 3, life = 2.2 },
+	{ name = "Aura Thiên Hà", texture = SparkleTex, rate = 35, size = 1.2, speed = 3, life = 1.8,
+	  colors = { Color3.fromRGB(140, 70, 255), Color3.fromRGB(60, 170, 255) } },
+	{ name = "Aura Vàng Thần Thánh", texture = SparkleTex, rate = 30, size = 1.3, speed = 5, life = 1.6,
+	  colors = { Color3.fromRGB(255, 225, 90), Color3.fromRGB(255, 140, 30) } },
+	{ name = "Aura Tuyết Rơi", texture = SparkleTex, rate = 30, size = 0.9, speed = 2, life = 2.5, accel = -6,
+	  colors = { Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 225, 255) } },
+	{ name = "Aura Địa Ngục", texture = SparkleTex, rate = 35, size = 1.4, speed = 5, life = 1.4, accel = 8,
+	  colors = { Color3.fromRGB(255, 70, 0), Color3.fromRGB(120, 0, 0) } },
+	{ name = "Aura Mưa Mèo", texture = CatImage, rate = 8, size = 1.6, speed = 2, life = 2.6, accel = -8 },
+	{ name = "Aura Hoa Anh Đào", texture = SparkleTex, rate = 25, size = 1.1, speed = 2.5, life = 2.4, accel = -4,
+	  colors = { Color3.fromRGB(255, 185, 210), Color3.fromRGB(255, 120, 170) } },
+}
+
+local function ClearAura()
+	for _, e in ipairs(visualAura) do
+		if e then e:Destroy() end
+	end
+	table.clear(visualAura)
+end
+
+local function ApplyAura(preset)
+	ClearAura()
+	Visual.aura = preset
+	if not preset then return end
+	local hrp = GetRoot()
+	if not hrp then return end
+
+	local e = New("ParticleEmitter", {
+		Name = "SSS_Aura",
+		Texture = preset.texture,
+		Rate = preset.rate,
+		Lifetime = NumberRange.new(preset.life * 0.7, preset.life),
+		Speed = NumberRange.new(preset.speed * 0.6, preset.speed),
+		SpreadAngle = Vector2.new(180, 180),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-60, 60),
+		LightEmission = 1,
+		Acceleration = Vector3.new(0, preset.accel or 0, 0),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, preset.size),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	})
+	if preset.rainbow then
+		e.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+			ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 150, 0)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 255, 0)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 60)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 200, 255)),
+			ColorSequenceKeypoint.new(0.83, Color3.fromRGB(80, 80, 255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(190, 60, 255)),
+		})
+	elseif preset.colors then
+		e.Color = ColorSequence.new(preset.colors[1], preset.colors[2])
+	else
+		e.Color = ColorSequence.new(Color3.new(1, 1, 1))
+	end
+	e.Parent = hrp
+	table.insert(visualAura, e)
+end
+
+-- Skybox hình con mèo (chỉ thấy trên máy bạn)
+local function SetSky(on)
+	Visual.sky = on
+	local old = Lighting:FindFirstChild("SSS_Sky")
+	if old then old:Destroy() end
+	if on then
+		for _, s in ipairs(Lighting:GetChildren()) do
+			if s:IsA("Sky") then
+				table.insert(savedSkies, s)
+				s.Parent = nil
+			end
+		end
+		New("Sky", {
+			Name = "SSS_Sky",
+			SkyboxBk = CatImage, SkyboxDn = CatImage, SkyboxFt = CatImage,
+			SkyboxLf = CatImage, SkyboxRt = CatImage, SkyboxUp = CatImage,
+			StarCount = 0,
+		}, Lighting)
+	else
+		for _, s in ipairs(savedSkies) do s.Parent = Lighting end
+		table.clear(savedSkies)
+	end
+end
+
+local MaxDecalParts = 10000 -- số vật thể tối đa được dán Decal (mỗi vật thể 6 mặt, nhiều quá sẽ lag)
+-- Spam Decal mèo lên vật thể trong map (chỉ thấy trên máy bạn, tối đa 10000 vật thể)
+local function ClearDecals()
+	for _, d in ipairs(decalList) do
+		if d then d:Destroy() end
+	end
+	table.clear(decalList)
+end
+
+local function SetDecals(on)
+	Visual.decal = on
+	ClearDecals()
+	if not on then return end
+	task.spawn(function()
+		local faces = Enum.NormalId:GetEnumItems()
+		local parts = 0
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if not Visual.decal or parts >= MaxDecalParts then break end
+			if obj:IsA("BasePart") and not obj:IsA("Terrain")
+				and obj.Size.Magnitude > 2 and obj.Name:sub(1, 4) ~= "SSS_" then
+				local model = obj:FindFirstAncestorOfClass("Model")
+				local isCharacter = model and model:FindFirstChildOfClass("Humanoid")
+				if not isCharacter then
+					for _, face in ipairs(faces) do
+						local d = New("Decal", { Name = "SSS_Decal", Texture = CatImage, Face = face }, obj)
+						table.insert(decalList, d)
+					end
+					parts += 1
+					if parts % 20 == 0 then task.wait() end
+				end
+			end
+		end
+	end)
+end
+
+-- Vệt sáng cầu vồng sau lưng nhân vật
+local TrailFx = { on = false, objs = {} }
+
+local function ClearTrail()
+	for _, o in ipairs(TrailFx.objs) do
+		if o then o:Destroy() end
+	end
+	table.clear(TrailFx.objs)
+end
+
+local function ApplyTrail()
+	ClearTrail()
+	local hrp = GetRoot()
+	if not hrp then return end
+	local a0 = New("Attachment", { Name = "SSS_TrailA0", Position = Vector3.new(0, 1.2, 0) }, hrp)
+	local a1 = New("Attachment", { Name = "SSS_TrailA1", Position = Vector3.new(0, -1.8, 0) }, hrp)
+	local trail = New("Trail", {
+		Name = "SSS_Trail",
+		Attachment0 = a0,
+		Attachment1 = a1,
+		Lifetime = 0.9,
+		LightEmission = 1,
+		MinLength = 0.05,
+		Transparency = NumberSequence.new(0.1, 1),
+		WidthScale = NumberSequence.new(1, 0),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+			ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 200, 0)),
+			ColorSequenceKeypoint.new(0.40, Color3.fromRGB(0, 255, 60)),
+			ColorSequenceKeypoint.new(0.60, Color3.fromRGB(0, 200, 255)),
+			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(80, 80, 255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(190, 60, 255)),
+		}),
+	}, hrp)
+	TrailFx.objs = { a0, a1, trail }
+end
+
+-- Thân người đổi màu cầu vồng (Neon)
+local RainbowBody = { on = false, conn = nil, parts = {} }
+
+local function StopRainbowBody()
+	if RainbowBody.conn then RainbowBody.conn:Disconnect() RainbowBody.conn = nil end
+	for _, rec in ipairs(RainbowBody.parts) do
+		if rec.part.Parent then
+			rec.part.Color = rec.color
+			rec.part.Material = rec.material
+		end
+	end
+	table.clear(RainbowBody.parts)
+end
+
+-- Vật thể của Hub (cần câu, kiếm, cánh...) nằm trong nhân vật: không tô màu chúng
+local function IsHubObject(obj, root)
+	local cur = obj.Parent
+	while cur and cur ~= root do
+		if cur.Name:sub(1, 4) == "SSS_" then return true end
+		cur = cur.Parent
+	end
+	return false
+end
+
+local function StartRainbowBody()
+	StopRainbowBody()
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and not IsHubObject(d, char) then
+			table.insert(RainbowBody.parts, { part = d, color = d.Color, material = d.Material })
+			d.Material = Enum.Material.Neon
+		end
+	end
+	RainbowBody.conn = RunService.RenderStepped:Connect(function()
+		local h = (os.clock() * 0.4) % 1
+		for i, rec in ipairs(RainbowBody.parts) do
+			if rec.part.Parent then
+				rec.part.Color = Color3.fromHSV((h + i * 0.04) % 1, 1, 1)
+			end
+		end
+	end)
+end
+
+-- Đổi kích cỡ nhân vật (R15, chỉ thấy trên máy bạn)
+local CharScale = 1
+local function SetCharScale(v)
+	CharScale = v
+	local hum = GetHumanoid()
+	if not hum then return end
+	if hum.RigType ~= Enum.HumanoidRigType.R15 then
+		if v ~= 1 then Notify("Đổi kích cỡ chỉ dùng được với R15") end
+		return
+	end
+	for _, n in ipairs({ "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale" }) do
+		local val = hum:FindFirstChild(n)
+		if val then val.Value = v end
+	end
+end
+
+-- Xoay nhân vật
+local Spin = { conn = nil, speed = 6 }
+local function SetSpin(on)
+	if Spin.conn then Spin.conn:Disconnect() Spin.conn = nil end
+	if on then
+		Spin.conn = RunService.RenderStepped:Connect(function(dt)
+			local root = GetRoot()
+			if root and not SangFly.flying then
+				root.CFrame = root.CFrame * CFrame.Angles(0, dt * Spin.speed, 0)
+			end
+		end)
+	end
+end
+
+-- Camera / UI Roblox
+local function SetFov(v)
+	local cam = workspace.CurrentCamera
+	if cam then cam.FieldOfView = v end
+end
+
+local function SetHideRobloxUi(on)
+	pcall(function()
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, not on)
+	end)
+end
+
+-- ESP: viền sáng xuyên tường + tên + khoảng cách
+local Esp = { on = false, items = {}, conns = {}, updateConn = nil }
+
+local function EspRemove(plr)
+	local it = Esp.items[plr]
+	if it then
+		if it.hl then it.hl:Destroy() end
+		if it.gui then it.gui:Destroy() end
+		Esp.items[plr] = nil
+	end
+end
+
+local function EspAdd(plr)
+	if plr == LocalPlayer then return end
+	EspRemove(plr)
+	local char = plr.Character
+	local head = char and char:FindFirstChild("Head")
+	if not char or not head then return end
+
+	local hl = New("Highlight", {
+		Name = "SSS_ESP",
+		Adornee = char,
+		FillColor = Color3.fromRGB(255, 60, 60),
+		FillTransparency = 0.6,
+		OutlineColor = Color3.new(1, 1, 1),
+		DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+	}, char)
+
+	local gui = New("BillboardGui", {
+		Name = "SSS_ESP_Tag",
+		Adornee = head,
+		Size = UDim2.new(0, 140, 0, 30),
+		StudsOffset = Vector3.new(0, 2.5, 0),
+		AlwaysOnTop = true,
+	}, head)
+
+	local label = New("TextLabel", {
+		Position = UDim2.new(0, 26, 0, 0),
+		Size = UDim2.new(1, -26, 1, 0),
+		BackgroundTransparency = 1,
+		Text = plr.DisplayName,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.3,
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+	}, gui)
+
+	CatIcon(gui, 22, UDim2.new(0, 0, 0.5, 0), Vector2.new(0, 0.5))
+	Esp.items[plr] = { hl = hl, gui = gui, label = label }
+end
+
+local function SetEsp(on)
+	Esp.on = on
+	for _, c in ipairs(Esp.conns) do c:Disconnect() end
+	table.clear(Esp.conns)
+	if Esp.updateConn then Esp.updateConn:Disconnect() Esp.updateConn = nil end
+	for plr in pairs(Esp.items) do EspRemove(plr) end
+	if not on then return end
+
+	local function hook(plr)
+		if plr == LocalPlayer then return end
+		EspAdd(plr)
+		table.insert(Esp.conns, plr.CharacterAdded:Connect(function()
+			task.wait(0.5)
+			if Esp.on then EspAdd(plr) end
+		end))
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do hook(plr) end
+	table.insert(Esp.conns, Players.PlayerAdded:Connect(hook))
+	table.insert(Esp.conns, Players.PlayerRemoving:Connect(EspRemove))
+
+	Esp.updateConn = RunService.RenderStepped:Connect(function()
+		local myRoot = GetRoot()
+		for plr, it in pairs(Esp.items) do
+			local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+			if root and myRoot and it.label.Parent then
+				local d = (root.Position - myRoot.Position).Magnitude
+				it.label.Text = plr.DisplayName .. " [" .. math.floor(d) .. "m]"
+			end
+		end
+	end)
+end
+
+-- Copy Avatar (chỉ thấy trên máy bạn)
+local originalDesc = nil
+
+local function CopyAvatar(plr)
+	local hum = GetHumanoid()
+	if not hum then return end
+	task.spawn(function()
+		if not originalDesc then
+			pcall(function() originalDesc = hum:GetAppliedDescription() end)
+		end
+		local ok, desc = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserId(plr.UserId)
+		end)
+		if ok and desc then
+			pcall(function() hum:ApplyDescription(desc) end)
+		else
+			Notify("Không lấy được avatar của " .. plr.Name)
+		end
+	end)
+end
+
+local function RestoreAvatar()
+	if not originalDesc then return end
+	local hum = GetHumanoid()
+	if hum then
+		pcall(function() hum:ApplyDescription(originalDesc) end)
+	end
+end
+
+-- Mèo nổi trên đầu nhân vật (nhún nhẹ lên xuống)
+local HeadCat = { on = false, gui = nil }
+
+local function ClearHeadCat()
+	if HeadCat.gui then HeadCat.gui:Destroy() HeadCat.gui = nil end
+end
+
+local function ApplyHeadCat()
+	ClearHeadCat()
+	local char = LocalPlayer.Character
+	local head = char and char:FindFirstChild("Head")
+	if not head then return end
+
+	local gui = New("BillboardGui", {
+		Name = "SSS_HeadCat",
+		Adornee = head,
+		Size = UDim2.new(0, 70, 0, 70),
+		StudsOffset = Vector3.new(0, 3.2, 0),
+		AlwaysOnTop = true,
+	}, head)
+	local img = New("ImageLabel", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Image = CustomImageID,
+		ScaleType = Enum.ScaleType.Crop,
+	}, gui)
+	New("UICorner", { CornerRadius = UDim.new(1, 0) }, img)
+	New("UIStroke", { Color = Config.Gold, Thickness = 2 }, img)
+	HeadCat.gui = gui
+
+	task.spawn(function()
+		local t = 0
+		while gui.Parent do
+			t += task.wait()
+			gui.StudsOffset = Vector3.new(0, 3.2 + math.sin(t * 3) * 0.3, 0)
+		end
+	end)
+end
+
+-- Gắn lại hiệu ứng sau khi hồi sinh
+OnRespawn(function()
+	if Visual.fire then ApplyFire() end
+	if Visual.aura then ApplyAura(Visual.aura) end
+	if TrailFx.on then ApplyTrail() end
+	if RainbowBody.on then StartRainbowBody() end
+	if HeadCat.on then ApplyHeadCat() end
+	if CharScale ~= 1 then SetCharScale(CharScale) end
+end)
+
+-- Đồng hồ thử thách (hiện giữa trên màn hình, vẫn hiện khi ẩn Hub)
+local Timer = { label = nil, running = false, elapsed = 0, last = 0, conn = nil }
+
+local function FormatTime(t)
+	local m = math.floor(t / 60)
+	return string.format("%02d:%05.2f", m, t - m * 60)
+end
+
+local function SetTimerVisible(on)
+	if Timer.conn then Timer.conn:Disconnect() Timer.conn = nil end
+	if Timer.label then Timer.label:Destroy() Timer.label = nil end
+	if not on then return end
+
+	local label = New("TextLabel", {
+		Name = "SSS_Timer",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 60),
+		Size = UDim2.new(0, 250, 0, 44),
+		BackgroundColor3 = Color3.fromRGB(15, 15, 20),
+		BackgroundTransparency = 0.35,
+		Text = FormatTime(Timer.elapsed),
+		TextColor3 = Config.Gold,
+		TextSize = 28,
+		Font = Enum.Font.GothamBlack,
+	}, ScreenGui)
+	New("UICorner", { CornerRadius = UDim.new(0, 10) }, label)
+	New("UIStroke", { Color = Config.Gold, Thickness = 2 }, label)
+	CatIcon(label, 34, UDim2.new(0, 6, 0.5, 0), Vector2.new(0, 0.5))
+	CatIcon(label, 34, UDim2.new(1, -6, 0.5, 0), Vector2.new(1, 0.5))
+	Timer.label = label
+
+	Timer.conn = RunService.RenderStepped:Connect(function()
+		if Timer.running then
+			local now = os.clock()
+			Timer.elapsed += now - Timer.last
+			Timer.last = now
+		end
+		label.Text = FormatTime(Timer.elapsed)
+	end)
+end
+
+local function ToggleTimerRun()
+	Timer.running = not Timer.running
+	if Timer.running then Timer.last = os.clock() end
+	Notify(Timer.running and "Đồng hồ: đang chạy" or "Đồng hồ: tạm dừng")
+end
+
+local function ResetTimer()
+	Timer.running = false
+	Timer.elapsed = 0
+	Notify("Đã đặt lại đồng hồ")
+end
+
+local function CleanupVisuals()
+	SetEsp(false)
+	RestoreAvatar()
+	Visual.fire = false
+	Visual.aura = nil
+	ClearFire()
+	ClearAura()
+	SetSky(false)
+	SetDecals(false)
+	TrailFx.on = false
+	ClearTrail()
+	RainbowBody.on = false
+	StopRainbowBody()
+	HeadCat.on = false
+	ClearHeadCat()
+	SetCharScale(1)
+	SetSpin(false)
+	SetFov(70)
+	SetHideRobloxUi(false)
+	SetTimerVisible(false)
+end
+
+-----------------------------------------
+-- 8. BACKPACK MÈO: THÁI CỰC, CỔNG, ĐÈN PIN, PHÁO HOA
+-----------------------------------------
+local Pack = {
+	on = false, gui = nil, list = nil, store = nil,
+	tools = {}, conns = {}, deathConns = {}, slotConns = {}, itemToggles = {},
+}
+local TaiChi = { on = false, rod = nil, shoulder = nil, c0 = nil, conn = nil }
+
+local function StopTaiChi()
+	if TaiChi.conn then TaiChi.conn:Disconnect() TaiChi.conn = nil end
+	if TaiChi.shoulder and TaiChi.shoulder.Parent and TaiChi.c0 then
+		TaiChi.shoulder.C0 = TaiChi.c0
+	end
+	TaiChi.shoulder = nil
+	TaiChi.c0 = nil
+	if TaiChi.rod then TaiChi.rod:Destroy() TaiChi.rod = nil end
+	TaiChi.on = false
+end
+
+local function MakePart(parent, size, color, material)
+	return New("Part", {
+		Size = size,
+		Color = color,
+		Material = material or Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		Massless = true,
+	}, parent)
+end
+
+local function WeldTo(part0, part1)
+	New("WeldConstraint", { Part0 = part0, Part1 = part1 }, part1)
+end
+
+local function NewTool(name, tip)
+	return New("Tool", {
+		Name = name,
+		ToolTip = tip,
+		RequiresHandle = false,
+		CanBeDropped = false,
+		TextureId = CatImage,
+	})
+end
+
+-- Thái Cực Quyền Pháp: cầm cần câu, xoay tay, lửa quanh cần
+local function StartTaiChi()
+	StopTaiChi()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum then return end
+
+	local isR15 = hum.RigType == Enum.HumanoidRigType.R15
+	local hand, shoulder
+	if isR15 then
+		hand = char:FindFirstChild("RightHand")
+		local arm = char:FindFirstChild("RightUpperArm")
+		shoulder = arm and arm:FindFirstChild("RightShoulder")
+	else
+		hand = char:FindFirstChild("Right Arm")
+		local torso = char:FindFirstChild("Torso")
+		shoulder = torso and torso:FindFirstChild("Right Shoulder")
+	end
+	if not hand or not shoulder then
+		Notify("Không tìm thấy tay phải của nhân vật")
+		return
+	end
+
+	local rod = New("Model", { Name = "SSS_Rod" }, char)
+
+	local shaft = MakePart(rod, Vector3.new(0.25, 0.25, 5), Color3.fromRGB(120, 80, 40), Enum.Material.Wood)
+	shaft.Name = "Shaft"
+	shaft.CFrame = hand.CFrame * CFrame.new(0, -1.7, 0) * CFrame.Angles(math.pi / 2, 0, 0)
+	WeldTo(hand, shaft)
+
+	local tip = MakePart(rod, Vector3.new(0.6, 0.6, 0.6), Color3.fromRGB(255, 140, 0), Enum.Material.Neon)
+	tip.Shape = Enum.PartType.Ball
+	tip.CFrame = shaft.CFrame * CFrame.new(0, 0, 2.5)
+	WeldTo(shaft, tip)
+
+	New("PointLight", { Color = Color3.fromRGB(255, 140, 40), Range = 14, Brightness = 2 }, tip)
+
+	for _, z in ipairs({ -1.5, -0.5, 0.5, 1.5, 2.5 }) do
+		local anchor = MakePart(rod, Vector3.new(0.5, 0.5, 0.5), Color3.new(1, 1, 1))
+		anchor.Transparency = 1
+		anchor.CFrame = shaft.CFrame * CFrame.new(0, 0, z)
+		WeldTo(shaft, anchor)
+		New("Fire", {
+			Size = 4, Heat = 10,
+			Color = Color3.fromRGB(255, 140, 0),
+			SecondaryColor = Color3.fromRGB(255, 40, 0),
+		}, anchor)
+	end
+
+	local c0 = shoulder.C0
+	TaiChi.rod = rod
+	TaiChi.shoulder = shoulder
+	TaiChi.c0 = c0
+	TaiChi.on = true
+
+	local angle = 0
+	TaiChi.conn = RunService.RenderStepped:Connect(function(dt)
+		angle += dt * 7
+		if isR15 then
+			shoulder.C0 = c0 * CFrame.Angles(angle, 0, 0)
+		else
+			shoulder.C0 = c0 * CFrame.Angles(0, 0, angle)
+		end
+	end)
+end
+
+local function ToggleTaiChi()
+	if TaiChi.on then StopTaiChi() else StartTaiChi() end
+end
+
+local function BuildTaiChiTool()
+	local tool = NewTool("Thái Cực Quyền Pháp", "Bấm để cầm cần câu và xoay tay")
+	tool.Activated:Connect(ToggleTaiChi)
+	tool.Unequipped:Connect(StopTaiChi)
+	return tool
+end
+
+-- Cổng dịch chuyển: bấm chỗ 1 tạo cổng A, chỗ 2 tạo cổng B, bấm vào cổng để xóa
+local Portals = { A = nil, B = nil, conn = nil, cooldown = 0 }
+
+local function DestroyPortal(key)
+	local p = Portals[key]
+	if p and p.part then p.part:Destroy() end
+	Portals[key] = nil
+end
+
+local function ClearPortals()
+	DestroyPortal("A")
+	DestroyPortal("B")
+	if Portals.conn then Portals.conn:Disconnect() Portals.conn = nil end
+end
+
+local function CreatePortal(key, groundPos)
+	local color = key == "A" and Color3.fromRGB(60, 160, 255) or Color3.fromRGB(255, 140, 0)
+	local root = GetRoot()
+	local pos = groundPos + Vector3.new(0, 3.5, 0)
+
+	local dir = Vector3.new(0, 0, -1)
+	if root then
+		local d = Vector3.new(root.Position.X - pos.X, 0, root.Position.Z - pos.Z)
+		if d.Magnitude > 0.1 then dir = d.Unit end
+	end
+
+	local part = New("Part", {
+		Name = "SSS_Portal_" .. key,
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.5, 7, 7),
+		Anchored = true,
+		CanCollide = false,
+		Material = Enum.Material.Neon,
+		Color = color,
+		Transparency = 0.3,
+		CFrame = CFrame.lookAt(pos, pos + dir) * CFrame.Angles(0, math.pi / 2, 0),
+	}, workspace)
+
+	New("PointLight", { Color = color, Range = 16, Brightness = 2 }, part)
+
+	New("ParticleEmitter", {
+		Texture = SparkleTex,
+		Color = ColorSequence.new(color),
+		Rate = 30,
+		Lifetime = NumberRange.new(0.8, 1.4),
+		Speed = NumberRange.new(2, 4),
+		SpreadAngle = Vector2.new(180, 180),
+		LightEmission = 1,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.8),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+	}, part)
+
+	-- Mèo bay ra từ cổng
+	New("ParticleEmitter", {
+		Texture = CatImage,
+		Color = ColorSequence.new(Color3.new(1, 1, 1)),
+		Rate = 3,
+		Lifetime = NumberRange.new(1.5, 2.2),
+		Speed = NumberRange.new(2, 3),
+		SpreadAngle = Vector2.new(60, 60),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-40, 40),
+		LightEmission = 0.3,
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.6),
+			NumberSequenceKeypoint.new(1, 0.4),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, part)
+
+	local tag = New("BillboardGui", {
+		Adornee = part,
+		Size = UDim2.new(0, 90, 0, 24),
+		StudsOffset = Vector3.new(0, 5, 0),
+		AlwaysOnTop = true,
+	}, part)
+	New("TextLabel", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "Cổng " .. key,
+		TextColor3 = color,
+		TextStrokeTransparency = 0.3,
+		TextSize = 16,
+		Font = Enum.Font.GothamBlack,
+	}, tag)
+
+	Portals[key] = { part = part, dir = dir }
+end
+
+local function EnsurePortalLoop()
+	if Portals.conn then return end
+	Portals.conn = RunService.Heartbeat:Connect(function()
+		if not (Portals.A and Portals.B) then return end
+		if os.clock() < Portals.cooldown then return end
+		local root = GetRoot()
+		if not root then return end
+
+		for key, other in pairs({ A = "B", B = "A" }) do
+			local p = Portals[key]
+			local o = Portals[other]
+			if p and o and (root.Position - p.part.Position).Magnitude < 3.8 then
+				local exitPos = o.part.Position + o.dir * 5
+				root.CFrame = CFrame.lookAt(exitPos, exitPos + o.dir)
+				root.AssemblyLinearVelocity = Vector3.zero
+				Portals.cooldown = os.clock() + 1.5
+				break
+			end
+		end
+	end)
+end
+
+local function BuildPortalTool()
+	local tool = NewTool("Cổng Dịch Chuyển", "Bấm 1 chỗ tạo cổng A, chỗ khác tạo cổng B, bấm vào cổng để xóa")
+
+	tool.Activated:Connect(function()
+		local mouse = LocalPlayer:GetMouse()
+		local target = mouse.Target
+		local hit = mouse.Hit
+
+		if target then
+			for _, key in ipairs({ "A", "B" }) do
+				local p = Portals[key]
+				if p and target == p.part then
+					DestroyPortal(key)
+					Notify("Đã xóa cổng " .. key)
+					return
+				end
+			end
+		end
+
+		if not hit then return end
+		local root = GetRoot()
+		if root and (hit.Position - root.Position).Magnitude > 400 then
+			Notify("Chỗ bấm quá xa")
+			return
+		end
+
+		if not Portals.A then
+			CreatePortal("A", hit.Position)
+			Notify("Đã tạo cổng A")
+		elseif not Portals.B then
+			CreatePortal("B", hit.Position)
+			Notify("Đã tạo cổng B")
+		else
+			Notify("Đã đủ 2 cổng. Bấm vào cổng để xóa")
+		end
+		EnsurePortalLoop()
+	end)
+	return tool
+end
+
+-- Đèn pin: gắn đèn rọi vào đầu, bấm để bật / tắt
+local function BuildFlashlightTool()
+	local tool = NewTool("Đèn Pin", "Bấm để bật / tắt đèn pin")
+	local light = nil
+	local function off()
+		if light then light:Destroy() light = nil end
+	end
+	tool.Activated:Connect(function()
+		if light then off() return end
+		local char = LocalPlayer.Character
+		local head = char and char:FindFirstChild("Head")
+		if not head then return end
+		light = New("SpotLight", {
+			Name = "SSS_Flashlight",
+			Brightness = 6,
+			Range = 60,
+			Angle = 70,
+			Face = Enum.NormalId.Front,
+			Color = Color3.fromRGB(255, 245, 220),
+		}, head)
+	end)
+	tool.Unequipped:Connect(off)
+	return tool
+end
+
+-- Pháo hoa: bấm vào đâu thì bắn lên trời và nổ ở trên chỗ đó
+local function LaunchFirework(groundPos)
+	local color = Color3.fromHSV(math.random(), 1, 1)
+	local top = groundPos + Vector3.new(0, 32, 0)
+	local anchor = New("Part", {
+		Name = "SSS_Firework",
+		Anchored = true,
+		CanCollide = false,
+		Transparency = 1,
+		Size = Vector3.one,
+		Position = groundPos,
+	}, workspace)
+	Debris:AddItem(anchor, 5)
+
+	task.spawn(function()
+		local rise = New("ParticleEmitter", {
+			Texture = SparkleTex,
+			Color = ColorSequence.new(Color3.fromRGB(255, 230, 150)),
+			Rate = 80,
+			Lifetime = NumberRange.new(0.4, 0.7),
+			Speed = NumberRange.new(1, 3),
+			SpreadAngle = Vector2.new(30, 30),
+			LightEmission = 1,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}, anchor)
+
+		TweenService:Create(anchor, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Position = top }):Play()
+		task.wait(0.8)
+		rise.Enabled = false
+
+		local burst = New("ParticleEmitter", {
+			Texture = SparkleTex,
+			Color = ColorSequence.new(color),
+			Rate = 0,
+			Lifetime = NumberRange.new(1.2, 2),
+			Speed = NumberRange.new(25, 40),
+			SpreadAngle = Vector2.new(180, 180),
+			Drag = 2,
+			Acceleration = Vector3.new(0, -10, 0),
+			LightEmission = 1,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 2),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}, anchor)
+		burst:Emit(140)
+
+		-- Mưa mèo bắn ra cùng pháo hoa
+		local catBurst = New("ParticleEmitter", {
+			Texture = CatImage,
+			Color = ColorSequence.new(Color3.new(1, 1, 1)),
+			Rate = 0,
+			Lifetime = NumberRange.new(1.6, 2.4),
+			Speed = NumberRange.new(18, 32),
+			SpreadAngle = Vector2.new(180, 180),
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-120, 120),
+			Drag = 1.5,
+			Acceleration = Vector3.new(0, -14, 0),
+			LightEmission = 0.2,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 3),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.8, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		}, anchor)
+		catBurst:Emit(24)
+	end)
+end
+
+local function BuildFireworkTool()
+	local tool = NewTool("Pháo Hoa", "Bấm vào đâu thì pháo hoa bắn lên từ đó")
+	tool.Activated:Connect(function()
+		local hit = LocalPlayer:GetMouse().Hit
+		if hit then LaunchFirework(hit.Position) end
+	end)
+	return tool
+end
+
+-- ===== Vật phẩm mới =====
+local kp = NumberSequenceKeypoint.new
+
+local function GetRightHand()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return nil end
+	if hum.RigType == Enum.HumanoidRigType.R15 then
+		return char:FindFirstChild("RightHand")
+	end
+	return char:FindFirstChild("Right Arm")
+end
+
+local function GetTorso()
+	local char = LocalPlayer.Character
+	if not char then return nil end
+	return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+end
+
+-- Vật phẩm "cầm lên là hiện, cất đi là biến mất"
+local EquipStates = {}
+
+local function Wipe(state)
+	if state.conn then state.conn:Disconnect() state.conn = nil end
+	if state.model then state.model:Destroy() state.model = nil end
+end
+
+local function WipeEquip(name)
+	local s = EquipStates[name]
+	if s then Wipe(s) end
+end
+
+local function NewEquipTool(name, tip, onEquip)
+	local tool = NewTool(name, tip)
+	local state = {}
+	EquipStates[name] = state
+	tool.Equipped:Connect(function()
+		Wipe(state)
+		local ok, err = pcall(onEquip, state)
+		if not ok then warn("SSS Hub: " .. tostring(err)) end
+	end)
+	tool.Unequipped:Connect(function() Wipe(state) end)
+	return tool, state
+end
+
+-- Kiếm Ánh Sáng: cầm lên thì rút kiếm, bấm để đổi màu
+local SaberColors = {
+	Color3.fromRGB(60, 160, 255),
+	Color3.fromRGB(255, 50, 50),
+	Color3.fromRGB(70, 255, 120),
+	Color3.fromRGB(190, 80, 255),
+	Color3.fromRGB(255, 220, 60),
+}
+
+local function BuildSaberTool()
+	local colorIdx = 1
+	local tool, state = NewEquipTool("Kiếm Ánh Sáng", "Cầm để rút kiếm, bấm để đổi màu", function(s)
+		local hand = GetRightHand()
+		local hum = GetHumanoid()
+		if not hand or not hum then
+			Notify("Không tìm thấy tay phải")
+			return
+		end
+		local yOff = hum.RigType == Enum.HumanoidRigType.R15 and -0.3 or -1
+		local model = New("Model", { Name = "SSS_Saber" }, LocalPlayer.Character)
+
+		local hilt = MakePart(model, Vector3.new(0.35, 0.35, 1.1), Color3.fromRGB(40, 40, 45), Enum.Material.Metal)
+		New("Weld", { Part0 = hand, Part1 = hilt, C0 = CFrame.new(0, yOff, -0.4) }, hilt)
+
+		local blade = MakePart(model, Vector3.new(0.25, 0.25, 0.1), SaberColors[colorIdx], Enum.Material.Neon)
+		local bw = New("Weld", { Part0 = hilt, Part1 = blade, C0 = CFrame.new(0, 0, -0.6) }, blade)
+		New("PointLight", { Color = SaberColors[colorIdx], Range = 14, Brightness = 3 }, blade)
+
+		s.model = model
+		s.blade = blade
+
+		-- Hiệu ứng rút kiếm dài ra dần
+		task.spawn(function()
+			for i = 1, 12 do
+				if not blade.Parent then return end
+				local len = 4.5 * i / 12
+				blade.Size = Vector3.new(0.25, 0.25, len)
+				bw.C0 = CFrame.new(0, 0, -(0.55 + len / 2))
+				task.wait(0.02)
+			end
+		end)
+	end)
+
+	tool.Activated:Connect(function()
+		if not state.blade or not state.blade.Parent then return end
+		colorIdx = colorIdx % #SaberColors + 1
+		state.blade.Color = SaberColors[colorIdx]
+		local light = state.blade:FindFirstChildOfClass("PointLight")
+		if light then light.Color = SaberColors[colorIdx] end
+	end)
+	return tool
+end
+
+-- Cánh Thiên Thần: cầm lên thì mọc cánh phát sáng, vỗ nhẹ liên tục
+local function BuildWingsTool()
+	return (NewEquipTool("Cánh Thiên Thần", "Cầm để mọc cánh, cất đi để thu cánh", function(s)
+		local torso = GetTorso()
+		if not torso then
+			Notify("Không tìm thấy thân nhân vật")
+			return
+		end
+		local baseY = torso.Name == "UpperTorso" and 0.6 or 0.5
+		local model = New("Model", { Name = "SSS_Wings" }, LocalPlayer.Character)
+		local pivots = {}
+
+		for _, side in ipairs({ -1, 1 }) do
+			local pivot = MakePart(model, Vector3.new(0.2, 0.2, 0.2), Color3.new(1, 1, 1))
+			pivot.Transparency = 1
+			local pw = New("Weld", { Part0 = torso, Part1 = pivot }, pivot)
+
+			for i = 0, 3 do
+				local feather = MakePart(model, Vector3.new(2.6 - i * 0.45, 0.15, 0.65), Color3.fromRGB(255, 255, 255), Enum.Material.Neon)
+				feather.Transparency = 0.15
+				New("Weld", {
+					Part0 = pivot,
+					Part1 = feather,
+					C0 = CFrame.new(side * (1.3 - i * 0.2), -i * 0.55 + 0.4, 0)
+						* CFrame.Angles(0, 0, side * -i * 0.12),
+				}, feather)
+			end
+			table.insert(pivots, { weld = pw, side = side })
+		end
+
+		local t0 = os.clock()
+		s.model = model
+		s.conn = RunService.RenderStepped:Connect(function()
+			local flap = math.sin((os.clock() - t0) * 5) * 0.35
+			for _, p in ipairs(pivots) do
+				p.weld.C0 = CFrame.new(p.side * 0.35, baseY, 0.55)
+					* CFrame.Angles(0, p.side * (-0.7 - flap), 0)
+			end
+		end)
+	end))
+end
+
+-- Vương Miện: cầm lên thì đội vương miện vàng có đá quý
+local function BuildCrownTool()
+	return (NewEquipTool("Vương Miện", "Cầm để đội vương miện", function(s)
+		local char = LocalPlayer.Character
+		local head = char and char:FindFirstChild("Head")
+		if not head then return end
+		local topY = head.Size.Y / 2
+		local gold = Color3.fromRGB(255, 205, 40)
+		local model = New("Model", { Name = "SSS_Crown" }, char)
+
+		local base = MakePart(model, Vector3.new(0.4, 1.35, 1.35), gold, Enum.Material.Neon)
+		base.Shape = Enum.PartType.Cylinder
+		New("Weld", { Part0 = head, Part1 = base, C0 = CFrame.new(0, topY + 0.05, 0) * CFrame.Angles(0, 0, math.pi / 2) }, base)
+		New("PointLight", { Color = gold, Range = 8, Brightness = 1.5 }, base)
+
+		for i = 0, 5 do
+			local a = i / 6 * math.pi * 2
+			local x, z = math.cos(a) * 0.6, math.sin(a) * 0.6
+
+			local spike = MakePart(model, Vector3.new(0.22, 0.55, 0.22), gold, Enum.Material.Neon)
+			New("Weld", { Part0 = head, Part1 = spike, C0 = CFrame.new(x, topY + 0.4, z) }, spike)
+
+			local gem = MakePart(model, Vector3.new(0.24, 0.24, 0.24), Color3.fromHSV(i / 6, 1, 1), Enum.Material.Neon)
+			gem.Shape = Enum.PartType.Ball
+			New("Weld", { Part0 = head, Part1 = gem, C0 = CFrame.new(x, topY + 0.75, z) }, gem)
+		end
+		s.model = model
+	end))
+end
+
+-- Đèn Lồng: treo ở tay, ánh sáng ấm nhấp nháy (đẹp khi bật Shader đêm)
+local function BuildLanternTool()
+	return (NewEquipTool("Đèn Lồng", "Cầm để thắp đèn lồng", function(s)
+		local hand = GetRightHand()
+		local hum = GetHumanoid()
+		if not hand or not hum then return end
+		local yOff = hum.RigType == Enum.HumanoidRigType.R15 and -0.3 or -1
+		local model = New("Model", { Name = "SSS_Lantern" }, LocalPlayer.Character)
+
+		local body = MakePart(model, Vector3.new(0.9, 1.2, 0.9), Color3.fromRGB(255, 150, 50), Enum.Material.Neon)
+		body.Transparency = 0.15
+		New("Weld", { Part0 = hand, Part1 = body, C0 = CFrame.new(0, yOff - 0.9, 0) }, body)
+
+		local cap = MakePart(model, Vector3.new(1.05, 0.18, 1.05), Color3.fromRGB(60, 40, 30), Enum.Material.Wood)
+		New("Weld", { Part0 = body, Part1 = cap, C0 = CFrame.new(0, 0.66, 0) }, cap)
+		local foot = MakePart(model, Vector3.new(1.05, 0.18, 1.05), Color3.fromRGB(60, 40, 30), Enum.Material.Wood)
+		New("Weld", { Part0 = body, Part1 = foot, C0 = CFrame.new(0, -0.66, 0) }, foot)
+
+		local light = New("PointLight", { Color = Color3.fromRGB(255, 170, 80), Range = 30, Brightness = 3 }, body)
+		New("ParticleEmitter", {
+			Texture = SparkleTex,
+			Color = ColorSequence.new(Color3.fromRGB(255, 190, 90)),
+			Rate = 6,
+			Lifetime = NumberRange.new(0.8, 1.4),
+			Speed = NumberRange.new(0.5, 1.5),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 1,
+			Size = NumberSequence.new({ kp(0, 0.4), kp(1, 0) }),
+		}, body)
+
+		s.model = model
+		s.conn = RunService.Heartbeat:Connect(function()
+			light.Brightness = 2.6 + math.sin(os.clock() * 9) * 0.4 + (math.random() - 0.5) * 0.3
+		end)
+	end))
+end
+
+-- Bong Bóng: bấm để thổi một loạt bong bóng bay lên rồi nổ
+local function BuildBubbleTool()
+	local tool = NewTool("Bong Bóng", "Bấm để thổi bong bóng")
+	tool.Activated:Connect(function()
+		for i = 1, 5 do
+			task.delay(i * 0.06, function()
+				local r = GetRoot()
+				if not r then return end
+				local size = math.random(15, 40) / 10
+				local bubble = New("Part", {
+					Name = "SSS_Bubble",
+					Shape = Enum.PartType.Ball,
+					Size = Vector3.one * size,
+					Anchored = true,
+					CanCollide = false,
+					CanQuery = false,
+					CanTouch = false,
+					Material = Enum.Material.Glass,
+					Transparency = 0.55,
+					Color = Color3.fromHSV(math.random(), 0.35, 1),
+					CFrame = r.CFrame * CFrame.new(math.random(-15, 15) / 10, 1, -3),
+				}, workspace)
+
+				local dest = bubble.Position
+					+ r.CFrame.LookVector * math.random(8, 16)
+					+ Vector3.new(math.random(-4, 4), math.random(6, 14), math.random(-4, 4))
+				local life = math.random(25, 45) / 10
+				TweenService:Create(bubble, TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+					{ Position = dest }):Play()
+
+				task.delay(life, function()
+					if not bubble.Parent then return end
+					local pop = New("ParticleEmitter", {
+						Texture = SparkleTex,
+						Color = ColorSequence.new(bubble.Color),
+						Rate = 0,
+						Lifetime = NumberRange.new(0.3, 0.6),
+						Speed = NumberRange.new(5, 9),
+						SpreadAngle = Vector2.new(180, 180),
+						LightEmission = 1,
+						Size = NumberSequence.new({ kp(0, 0.6), kp(1, 0) }),
+					}, bubble)
+					bubble.Transparency = 1
+					pop:Emit(10)
+					Debris:AddItem(bubble, 0.8)
+				end)
+			end)
+		end
+	end)
+	return tool
+end
+
+-- Đũa Sao Băng: bấm vào đâu thì một ngôi sao rơi xuống đó rồi nổ
+local function BuildStarWandTool()
+	local tool = NewTool("Đũa Sao Băng", "Bấm vào đâu thì sao băng rơi xuống đó")
+	tool.Activated:Connect(function()
+		local hit = LocalPlayer:GetMouse().Hit
+		if not hit then return end
+		local target = hit.Position
+
+		local star = New("Part", {
+			Name = "SSS_Star",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.one * 2,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Material = Enum.Material.Neon,
+			Color = Color3.fromRGB(255, 240, 150),
+			Position = target + Vector3.new(30, 60, 30),
+		}, workspace)
+		New("PointLight", { Color = Color3.fromRGB(255, 230, 140), Range = 25, Brightness = 3 }, star)
+		local trail = New("ParticleEmitter", {
+			Texture = SparkleTex,
+			Color = ColorSequence.new(Color3.fromRGB(255, 230, 120), Color3.fromRGB(255, 120, 200)),
+			Rate = 120,
+			Lifetime = NumberRange.new(0.5, 0.9),
+			Speed = NumberRange.new(0, 2),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 1,
+			Size = NumberSequence.new({ kp(0, 1.6), kp(1, 0) }),
+		}, star)
+
+		local tw = TweenService:Create(star, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Position = target })
+		tw:Play()
+		tw.Completed:Connect(function()
+			star.Transparency = 1
+			trail.Enabled = false
+			local boom = New("ParticleEmitter", {
+				Texture = SparkleTex,
+				Color = ColorSequence.new(Color3.fromRGB(255, 220, 120), Color3.fromRGB(255, 100, 180)),
+				Rate = 0,
+				Lifetime = NumberRange.new(0.8, 1.4),
+				Speed = NumberRange.new(15, 28),
+				SpreadAngle = Vector2.new(180, 180),
+				Drag = 2,
+				LightEmission = 1,
+				Size = NumberSequence.new({ kp(0, 1.5), kp(1, 0) }),
+			}, star)
+			boom:Emit(80)
+			Debris:AddItem(star, 2)
+		end)
+	end)
+	return tool
+end
+
+-- Thú Cưng Mèo: bấm để gọi / cho về, mèo bay lơ lửng đi theo sau bạn
+local Pet = { part = nil, conn = nil }
+
+local function StopPet()
+	if Pet.conn then Pet.conn:Disconnect() Pet.conn = nil end
+	if Pet.part then Pet.part:Destroy() Pet.part = nil end
+end
+
+local function StartPet()
+	StopPet()
+	local root = GetRoot()
+	if not root then return end
+
+	local part = New("Part", {
+		Name = "SSS_Pet",
+		Size = Vector3.one,
+		Transparency = 1,
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CFrame = root.CFrame * CFrame.new(3, 2, 3),
+	}, workspace)
+	local gui = New("BillboardGui", { Adornee = part, Size = UDim2.new(0, 64, 0, 64) }, part)
+	local img = New("ImageLabel", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Image = CustomImageID,
+		ScaleType = Enum.ScaleType.Crop,
+	}, gui)
+	New("UICorner", { CornerRadius = UDim.new(1, 0) }, img)
+	New("UIStroke", { Color = Config.Gold, Thickness = 2 }, img)
+	New("ParticleEmitter", {
+		Texture = SparkleTex,
+		Color = ColorSequence.new(Color3.fromRGB(255, 190, 220)),
+		Rate = 6,
+		Lifetime = NumberRange.new(0.6, 1),
+		Speed = NumberRange.new(0.5, 1.5),
+		SpreadAngle = Vector2.new(180, 180),
+		LightEmission = 1,
+		Size = NumberSequence.new({ kp(0, 0.5), kp(1, 0) }),
+	}, part)
+
+	Pet.part = part
+	Pet.conn = RunService.Heartbeat:Connect(function()
+		local r = GetRoot()
+		if not r or not part.Parent then return end
+		local bob = math.sin(os.clock() * 3) * 0.5
+		local goal = r.Position + r.CFrame.RightVector * 3 - r.CFrame.LookVector * 2.5 + Vector3.new(0, 2 + bob, 0)
+		part.Position = part.Position:Lerp(goal, 0.1)
+	end)
+end
+
+local function BuildPetTool()
+	local tool = NewTool("Thú Cưng Mèo", "Bấm để gọi / cho mèo về")
+	tool.Activated:Connect(function()
+		if Pet.part then StopPet() else StartPet() end
+	end)
+	return tool
+end
+
+-- Danh sách vật phẩm trong Backpack Mèo
+local ItemDefs = {
+	{ name = "Thái Cực Quyền Pháp", build = BuildTaiChiTool, onRemove = StopTaiChi },
+	{ name = "Cổng Dịch Chuyển", build = BuildPortalTool, onRemove = ClearPortals },
+	{ name = "Đèn Pin", build = BuildFlashlightTool, onRemove = function()
+		local char = LocalPlayer.Character
+		local head = char and char:FindFirstChild("Head")
+		local l = head and head:FindFirstChild("SSS_Flashlight")
+		if l then l:Destroy() end
+	end },
+	{ name = "Pháo Hoa", build = BuildFireworkTool },
+	{ name = "Kiếm Ánh Sáng", build = BuildSaberTool, onRemove = function() WipeEquip("Kiếm Ánh Sáng") end },
+	{ name = "Cánh Thiên Thần", build = BuildWingsTool, onRemove = function() WipeEquip("Cánh Thiên Thần") end },
+	{ name = "Vương Miện", build = BuildCrownTool, onRemove = function() WipeEquip("Vương Miện") end },
+	{ name = "Đèn Lồng", build = BuildLanternTool, onRemove = function() WipeEquip("Đèn Lồng") end },
+	{ name = "Bong Bóng", build = BuildBubbleTool },
+	{ name = "Đũa Sao Băng", build = BuildStarWandTool },
+	{ name = "Thú Cưng Mèo", build = BuildPetTool, onRemove = StopPet },
+}
+
+local function RefreshPackSlots()
+	if not Pack.list then return end
+	for _, c in ipairs(Pack.slotConns) do c:Disconnect() end
+	table.clear(Pack.slotConns)
+	for _, c in ipairs(Pack.list:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+
+	for _, tool in ipairs(Pack.tools) do
+		local slot = New("TextButton", {
+			Size = UDim2.new(1, -10, 0, 44),
+			BackgroundColor3 = Color3.fromRGB(35, 45, 65),
+			Text = "",
+		}, Pack.list)
+		New("UICorner", { CornerRadius = UDim.new(0, 8) }, slot)
+
+		local thumb = New("ImageLabel", {
+			Position = UDim2.new(0, 6, 0.5, -16),
+			Size = UDim2.new(0, 32, 0, 32),
+			BackgroundColor3 = Color3.fromRGB(20, 20, 25),
+			Image = CustomImageID,
+			ScaleType = Enum.ScaleType.Crop,
+		}, slot)
+		New("UICorner", { CornerRadius = UDim.new(0, 6) }, thumb)
+
+		New("TextLabel", {
+			Position = UDim2.new(0, 44, 0, 0),
+			Size = UDim2.new(1, -50, 1, 0),
+			BackgroundTransparency = 1,
+			Text = tool.Name,
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextWrapped = true,
+		}, slot)
+
+		local function paint()
+			local equipped = tool.Parent == LocalPlayer.Character
+			slot.BackgroundColor3 = equipped and Color3.fromRGB(40, 170, 90) or Color3.fromRGB(35, 45, 65)
+		end
+		paint()
+		table.insert(Pack.slotConns, tool:GetPropertyChangedSignal("Parent"):Connect(paint))
+
+		-- Bấm ô để cầm lên / cất đi (cầm món này thì cất các món khác)
+		slot.MouseButton1Click:Connect(function()
+			local char = LocalPlayer.Character
+			if not char then return end
+			if tool.Parent == char then
+				tool.Parent = Pack.store
+			else
+				for _, other in ipairs(Pack.tools) do
+					if other ~= tool and other.Parent == char then other.Parent = Pack.store end
+				end
+				tool.Parent = char
+			end
+		end)
+	end
+end
+
+-- Cất toàn bộ vật phẩm về kho (khi chết / hồi sinh) để không bị hủy theo nhân vật
+local function StashTools()
+	StopTaiChi()
+	if not Pack.store then return end
+	for _, t in ipairs(Pack.tools) do
+		if t.Parent ~= Pack.store then t.Parent = Pack.store end
+	end
+end
+
+local function HookPackDeath()
+	for _, c in ipairs(Pack.deathConns) do c:Disconnect() end
+	table.clear(Pack.deathConns)
+	local hum = GetHumanoid()
+	if hum then
+		table.insert(Pack.deathConns, hum.Died:Connect(StashTools))
+	end
+end
+OnRespawn(function()
+	if Pack.on then
+		HookPackDeath()
+		RefreshPackSlots()
+	end
+end)
+
+local function CreatePackGui()
+	local g = New("ScreenGui", { Name = "SSS_BackpackMeo", ResetOnSpawn = false }, PlayerGui)
+	Pack.gui = g
+	Pack.store = New("Folder", { Name = "Store" }, g)
+
+	local catBtn = New("ImageButton", {
+		Position = UDim2.new(0, 20, 0.5, 45),
+		Size = UDim2.new(0, 50, 0, 50),
+		BackgroundColor3 = Color3.fromRGB(25, 25, 35),
+		Image = CustomImageID,
+		ScaleType = Enum.ScaleType.Crop,
+		Active = true,
+	}, g)
+	New("UICorner", { CornerRadius = UDim.new(1, 0) }, catBtn)
+	New("UIStroke", { Thickness = 2, Color = Color3.fromRGB(255, 150, 200) }, catBtn)
+
+	local moved, dconn = MakeDraggable(catBtn)
+	table.insert(Pack.conns, dconn)
+
+	local panel = New("Frame", {
+		Position = UDim2.new(1, 10, 0, 0),
+		Size = UDim2.new(0, 210, 0, 190),
+		BackgroundColor3 = Color3.fromRGB(15, 15, 20),
+		BackgroundTransparency = 0.2,
+	}, catBtn)
+	New("UICorner", { CornerRadius = UDim.new(0, 10) }, panel)
+
+	New("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 28),
+		BackgroundTransparency = 1,
+		Text = "BACKPACK MÈO",
+		TextColor3 = Color3.fromRGB(255, 150, 200),
+		TextSize = 14,
+		Font = Enum.Font.GothamBlack,
+	}, panel)
+	CatIcon(panel, 22, UDim2.new(0, 8, 0, 3), Vector2.zero)
+	CatIcon(panel, 22, UDim2.new(1, -8, 0, 3), Vector2.new(1, 0))
+
+	local list = New("ScrollingFrame", {
+		Position = UDim2.new(0, 0, 0, 30),
+		Size = UDim2.new(1, 0, 1, -34),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	}, panel)
+	Pack.list = list
+	New("UIListLayout", {
+		Padding = UDim.new(0, 6),
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	}, list)
+
+	catBtn.MouseButton1Click:Connect(function()
+		if moved() then return end
+		panel.Visible = not panel.Visible
+	end)
+end
+
+local function SetBackpackMeo(on)
+	if on == Pack.on then return end
+	Pack.on = on
+	if on then
+		CreatePackGui()
+		-- Trước khi nhân vật bị xóa lúc hồi sinh: cất vật phẩm về kho
+		table.insert(Pack.conns, LocalPlayer.CharacterRemoving:Connect(StashTools))
+		HookPackDeath()
+	else
+		StopTaiChi()
+		for _, c in ipairs(Pack.conns) do c:Disconnect() end
+		table.clear(Pack.conns)
+		for _, c in ipairs(Pack.deathConns) do c:Disconnect() end
+		table.clear(Pack.deathConns)
+		for _, c in ipairs(Pack.slotConns) do c:Disconnect() end
+		table.clear(Pack.slotConns)
+		for _, t in ipairs(Pack.tools) do t:Destroy() end
+		table.clear(Pack.tools)
+		-- Dọn hiệu ứng của từng vật phẩm (cổng, cánh, kiếm, thú cưng...)
+		for _, def in ipairs(ItemDefs) do
+			if def.onRemove then def.onRemove() end
+		end
+		if Pack.gui then Pack.gui:Destroy() Pack.gui = nil end
+		Pack.list = nil
+		Pack.store = nil
+		-- Đưa các nút vật phẩm về trạng thái TẮT
+		for _, ctl in pairs(Pack.itemToggles) do ctl.Set(false, true) end
+	end
+end
+
+local function GiveItem(def)
+	if not Pack.on then
+		Notify("Hãy bật Backpack Mèo trước!")
+		return false
+	end
+	for _, t in ipairs(Pack.tools) do
+		if t.Name == def.name then return true end
+	end
+	local tool = def.build()
+	tool.Parent = Pack.store
+	table.insert(Pack.tools, tool)
+	RefreshPackSlots()
+	Notify("Đã thêm " .. def.name)
+	return true
+end
+
+local function RemoveItem(def)
+	for i, t in ipairs(Pack.tools) do
+		if t.Name == def.name then
+			t:Destroy()
+			table.remove(Pack.tools, i)
+			break
+		end
+	end
+	if def.onRemove then def.onRemove() end
+	RefreshPackSlots()
+end
+
+local function CleanupBackpack()
+	SetBackpackMeo(false)
+end
+
+-----------------------------------------
+-- 8.5 NHẠC (phát trên máy bạn)
+-----------------------------------------
+local SoundService = game:GetService("SoundService")
+
+-- Muốn thêm bài mới: thêm một dòng { name = "...", id = "..." } vào đây
+local Playlist = {
+	{ name = "Nhạc chính", id = "89230561016330" },
+}
+
+local Music = {
+	sound = nil,
+	wanted = false,
+	id = Playlist[1].id,
+	volume = 5,   -- 0..10
+	speed = 1,
+	looped = true,
+	status = nil,
+}
+
+local function FormatClock(t)
+	t = math.max(0, math.floor(t))
+	return string.format("%02d:%02d", math.floor(t / 60), t % 60)
+end
+
+local function EnsureSound()
+	if Music.sound then return Music.sound end
+	Music.sound = New("Sound", {
+		Name = "SSS_Music",
+		SoundId = "rbxassetid://" .. Music.id,
+		Volume = Music.volume / 10,
+		PlaybackSpeed = Music.speed,
+		Looped = Music.looped,
+	}, SoundService)
+	return Music.sound
+end
+
+local function PlayMusic()
+	local s = EnsureSound()
+	Music.wanted = true
+	s:Play()
+	-- Báo nếu sau 6 giây vẫn chưa tải được (ID sai hoặc âm thanh để riêng tư)
+	task.delay(6, function()
+		if Music.sound == s and Music.wanted and not s.IsLoaded then
+			Notify("Không tải được nhạc (ID sai hoặc âm thanh riêng tư)")
+		end
+	end)
+end
+
+local function PauseMusic()
+	Music.wanted = false
+	if Music.sound then Music.sound:Pause() end
+end
+
+local function StopMusic()
+	Music.wanted = false
+	if Music.sound then Music.sound:Stop() end
+end
+
+local function ToggleMusic()
+	if Music.wanted then PauseMusic() else PlayMusic() end
+end
+
+local function SetMusicId(rawId)
+	local id = (tostring(rawId):gsub("%D", ""))
+	if id == "" then
+		Notify("ID nhạc không hợp lệ")
+		return
+	end
+	Music.id = id
+	local s = EnsureSound()
+	s:Stop()
+	s.SoundId = "rbxassetid://" .. id
+	PlayMusic()
+end
+
+local function CleanupMusic()
+	Music.wanted = false
+	if Music.sound then Music.sound:Destroy() Music.sound = nil end
+end
+
+-----------------------------------------
+-- 8.7 TÍNH NĂNG MỚI V3.5
+-----------------------------------------
+local V35 = {
+	noclipConn = nil, jumpConn = nil, fpsConn = nil, fpsLabel = nil,
+	bars = nil, dof = nil, checkpoint = nil, marker = nil,
+}
+
+-- Xuyên tường (Humanoid tự khôi phục va chạm khi tắt)
+local function SetNoclip(on)
+	if V35.noclipConn then V35.noclipConn:Disconnect() V35.noclipConn = nil end
+	if not on then return end
+	V35.noclipConn = RunService.Stepped:Connect(function()
+		local char = LocalPlayer.Character
+		if not char then return end
+		for _, p in ipairs(char:GetDescendants()) do
+			if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+		end
+	end)
+end
+
+-- Nhảy vô hạn
+local function SetInfJump(on)
+	if V35.jumpConn then V35.jumpConn:Disconnect() V35.jumpConn = nil end
+	if not on then return end
+	V35.jumpConn = UserInputService.JumpRequest:Connect(function()
+		local hum = GetHumanoid()
+		if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+	end)
+end
+
+-- Checkpoint: lưu vị trí, bay về khi thử thách thất bại
+local function ClearCheckpointMarker()
+	if V35.marker then V35.marker:Destroy() V35.marker = nil end
+end
+
+local function SaveCheckpoint()
+	local root = GetRoot()
+	if not root then return end
+	V35.checkpoint = root.CFrame
+	ClearCheckpointMarker()
+	V35.marker = New("Part", {
+		Name = "SSS_Checkpoint",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 5, 5),
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Material = Enum.Material.Neon,
+		Color = Config.Gold,
+		Transparency = 0.4,
+		CFrame = CFrame.new(root.Position - Vector3.new(0, 2.9, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+	}, workspace)
+	Notify("Đã lưu checkpoint")
+end
+
+local function GotoCheckpoint()
+	local root = GetRoot()
+	if not V35.checkpoint then
+		Notify("Chưa có checkpoint")
+		return
+	end
+	if root then
+		root.CFrame = V35.checkpoint
+		root.AssemblyLinearVelocity = Vector3.zero
+	end
+end
+
+-- Dải đen điện ảnh (trên + dưới màn hình)
+local function SetLetterbox(on)
+	if V35.bars then V35.bars:Destroy() V35.bars = nil end
+	if not on then return end
+	local holder = New("Frame", {
+		Name = "SSS_Letterbox",
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		ZIndex = 1,
+		Active = false,
+	}, ScreenGui)
+	for _, top in ipairs({ true, false }) do
+		local bar = New("Frame", {
+			AnchorPoint = Vector2.new(0, top and 0 or 1),
+			Position = UDim2.new(0, 0, top and 0 or 1, 0),
+			Size = UDim2.new(1, 0, 0, 0),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BorderSizePixel = 0,
+		}, holder)
+		TweenService:Create(bar, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Size = UDim2.new(1, 0, 0.11, 0) }):Play()
+	end
+	V35.bars = holder
+end
+
+-- Làm mờ nền (Depth of Field) cho cảnh quay có chiều sâu
+local function SetDof(on)
+	if V35.dof then V35.dof:Destroy() V35.dof = nil end
+	if not on then return end
+	V35.dof = New("DepthOfFieldEffect", {
+		Name = "SSS_DOF",
+		FarIntensity = 0.35,
+		NearIntensity = 0,
+		FocusDistance = 22,
+		InFocusRadius = 30,
+	}, Lighting)
+end
+
+-- Bộ đếm FPS
+local function SetFps(on)
+	if V35.fpsConn then V35.fpsConn:Disconnect() V35.fpsConn = nil end
+	if V35.fpsLabel then V35.fpsLabel:Destroy() V35.fpsLabel = nil end
+	if not on then return end
+	local lbl = New("TextLabel", {
+		Name = "SSS_Fps",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 10),
+		Size = UDim2.new(0, 80, 0, 24),
+		BackgroundColor3 = Color3.fromRGB(15, 15, 20),
+		BackgroundTransparency = 0.35,
+		Text = "-- FPS",
+		TextColor3 = Config.Gold,
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+	}, ScreenGui)
+	New("UICorner", { CornerRadius = UDim.new(0, 6) }, lbl)
+	V35.fpsLabel = lbl
+	local acc, frames = 0, 0
+	V35.fpsConn = RunService.RenderStepped:Connect(function(dt)
+		acc += dt
+		frames += 1
+		if acc >= 0.5 then
+			lbl.Text = math.floor(frames / acc + 0.5) .. " FPS"
+			acc, frames = 0, 0
+		end
+	end)
+end
+
+-- Phím tắt: F6 đồng hồ, F7 lưu checkpoint, F8 về checkpoint
+Maid.add(UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.F6 then ToggleTimerRun()
+	elseif input.KeyCode == Enum.KeyCode.F7 then SaveCheckpoint()
+	elseif input.KeyCode == Enum.KeyCode.F8 then GotoCheckpoint() end
+end))
+
+local function CleanupV35()
+	SetNoclip(false)
+	SetInfJump(false)
+	SetLetterbox(false)
+	SetDof(false)
+	SetFps(false)
+	ClearCheckpointMarker()
+	V35.checkpoint = nil
+end
+
+-----------------------------------------
+-- 8.8 CHỨC NĂNG TỪ SCRIPT MẪU (viết lại, chạy trên máy bạn)
+-----------------------------------------
+local W = {
+	fbConn = nil, fogConn = nil, stand = nil, standConn = nil,
+	xray = {}, xrayOn = false, npcOn = false, npcHl = {}, promptOn = false,
+	promptOrig = setmetatable({}, { __mode = "k" }), atmoOrig = setmetatable({}, { __mode = "k" }),
+	border = nil, borderConn = nil,
+}
+
+-- Nhìn trong bóng tối
+local function SetFullbright(on)
+	if W.fbConn then W.fbConn:Disconnect() W.fbConn = nil end
+	if on then
+		W.fbConn = RunService.RenderStepped:Connect(function()
+			Lighting.Ambient = Color3.new(1, 1, 1)
+			Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+			Lighting.Brightness = 2
+		end)
+	else
+		Lighting.Ambient = ShaderOrig.Ambient
+		Lighting.OutdoorAmbient = ShaderOrig.OutdoorAmbient
+		Lighting.Brightness = ShaderOrig.Brightness
+	end
+end
+
+-- Xóa sương mù
+local function SetNoFog(on)
+	if W.fogConn then W.fogConn:Disconnect() W.fogConn = nil end
+	if on then
+		W.fogConn = RunService.RenderStepped:Connect(function()
+			Lighting.FogStart = 9e9
+			Lighting.FogEnd = 9e9
+			for _, v in ipairs(Lighting:GetChildren()) do
+				if v:IsA("Atmosphere") then
+					if W.atmoOrig[v] == nil then W.atmoOrig[v] = v.Density end
+					v.Density = 0
+				end
+			end
+		end)
+	else
+		Lighting.FogStart = ShaderOrig.FogStart
+		Lighting.FogEnd = ShaderOrig.FogEnd
+		for atmo, d in pairs(W.atmoOrig) do
+			if atmo.Parent then atmo.Density = d end
+		end
+		table.clear(W.atmoOrig)
+	end
+end
+
+-- Đứng trên không
+local function SetAirStand(on)
+	if W.standConn then W.standConn:Disconnect() W.standConn = nil end
+	if W.stand then W.stand:Destroy() W.stand = nil end
+	if not on then return end
+	W.stand = New("Part", {
+		Name = "SSS_AirStand",
+		Size = Vector3.new(6, 1, 6),
+		Anchored = true,
+		Transparency = 1,
+		CanQuery = false,
+		CanTouch = false,
+	}, workspace)
+	W.standConn = RunService.Heartbeat:Connect(function()
+		local root, hum = GetRoot(), GetHumanoid()
+		if root and hum then
+			local drop = hum.HipHeight + root.Size.Y / 2 + 0.5
+			W.stand.CFrame = CFrame.new(root.Position.X, root.Position.Y - drop, root.Position.Z)
+		end
+	end)
+end
+
+-- Xray: làm mờ vật thể trong map (chỉ trên máy bạn)
+local function SetXray(on)
+	W.xrayOn = on
+	if on then
+		task.spawn(function()
+			local n = 0
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if not W.xrayOn then break end
+				local model = obj:IsA("BasePart") and obj:FindFirstAncestorOfClass("Model")
+				local isChar = model and model:FindFirstChildOfClass("Humanoid")
+				if obj:IsA("BasePart") and not isChar and obj.Name:sub(1, 4) ~= "SSS_" then
+					obj.LocalTransparencyModifier = 0.65
+					table.insert(W.xray, obj)
+					n += 1
+					if n % 300 == 0 then task.wait() end
+				end
+			end
+		end)
+	else
+		for _, obj in ipairs(W.xray) do
+			if obj.Parent then obj.LocalTransparencyModifier = 0 end
+		end
+		table.clear(W.xray)
+	end
+end
+
+-- ESP NPC
+local function ClearNpcEsp()
+	for _, h in pairs(W.npcHl) do if h then h:Destroy() end end
+	table.clear(W.npcHl)
+end
+
+local function SetNpcEsp(on)
+	W.npcOn = on
+	ClearNpcEsp()
+	if not on then return end
+	task.spawn(function()
+		while W.npcOn do
+			for _, v in ipairs(workspace:GetDescendants()) do
+				if v:IsA("Humanoid") then
+					local model = v.Parent
+					if model and model:IsA("Model") and not Players:GetPlayerFromCharacter(model) and not W.npcHl[model] then
+						W.npcHl[model] = New("Highlight", {
+							Name = "SSS_NpcEsp",
+							FillColor = Color3.fromRGB(0, 230, 255),
+							FillTransparency = 0.6,
+							DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+						}, model)
+					end
+				end
+			end
+			task.wait(1)
+		end
+	end)
+end
+
+-- Gom NPC về trước mặt (chỉ trên máy bạn)
+local function BringNpcs()
+	local root = GetRoot()
+	if not root then return end
+	for _, v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("Humanoid") and v.Parent:IsA("Model") and not Players:GetPlayerFromCharacter(v.Parent) then
+			local r = v.Parent:FindFirstChild("HumanoidRootPart")
+			if r then r.CFrame = root.CFrame * CFrame.new(0, 0, -5) end
+		end
+	end
+end
+
+-- Tương tác nhanh (ProximityPrompt không cần giữ)
+local function SetFastPrompt(on)
+	W.promptOn = on
+	if on then
+		task.spawn(function()
+			while W.promptOn do
+				for _, pr in ipairs(workspace:GetDescendants()) do
+					if pr:IsA("ProximityPrompt") then
+						if W.promptOrig[pr] == nil then W.promptOrig[pr] = pr.HoldDuration end
+						pr.HoldDuration = 0
+					end
+				end
+				task.wait(0.5)
+			end
+		end)
+	else
+		for pr, d in pairs(W.promptOrig) do
+			if pr.Parent then pr.HoldDuration = d end
+		end
+		table.clear(W.promptOrig)
+	end
+end
+
+-- Theo dõi / dịch chuyển tới người chơi (chỉ di chuyển bản thân bạn)
+local function SpectatePlayer(plr)
+	local hum = plr and plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+	if hum then workspace.CurrentCamera.CameraSubject = hum end
+end
+
+local function StopSpectate()
+	local hum = GetHumanoid()
+	if hum then workspace.CurrentCamera.CameraSubject = hum end
+end
+
+local function TeleportToPlayer(plr)
+	local root = GetRoot()
+	local target = plr and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+	if root and target then root.CFrame = target.CFrame * CFrame.new(0, 0, 3) end
+end
+
+-- Nhân đôi dụng cụ đang cầm (hoặc dụng cụ đầu tiên trong túi)
+local function DupeTool()
+	local char = LocalPlayer.Character
+	local tool = char and char:FindFirstChildOfClass("Tool")
+		or LocalPlayer.Backpack:FindFirstChildOfClass("Tool")
+	if tool then
+		tool:Clone().Parent = LocalPlayer.Backpack
+		Notify("Đã nhân đôi " .. tool.Name)
+	else
+		Notify("Không có dụng cụ để nhân đôi")
+	end
+end
+
+-- Dụng cụ dịch chuyển: bấm đâu bay tới đó (thêm vào Backpack Mèo)
+table.insert(ItemDefs, { name = "Dụng Cụ Dịch Chuyển", build = function()
+	local tool = NewTool("Dụng Cụ Dịch Chuyển", "Bấm vào đâu thì dịch chuyển tới đó")
+	tool.Activated:Connect(function()
+		local hit, root = LocalPlayer:GetMouse().Hit, GetRoot()
+		if hit and root then root.CFrame = CFrame.new(hit.Position + Vector3.new(0, 3, 0)) end
+	end)
+	return tool
+end })
+
+-- Màu viền Hub: cầu vồng hoặc màu cố định
+local function SetBorder(mode, color)
+	if W.borderConn then W.borderConn:Disconnect() W.borderConn = nil end
+	if not W.border then
+		W.border = New("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, Background)
+	end
+	if mode == "rainbow" then
+		W.borderConn = RunService.RenderStepped:Connect(function()
+			W.border.Color = Color3.fromHSV((os.clock() * 0.2) % 1, 0.85, 1)
+		end)
+	elseif mode == "static" then
+		W.border.Color = color
+	elseif W.border then
+		W.border:Destroy() W.border = nil
+	end
+end
+
+local function CleanupWorld()
+	SetFullbright(false)
+	SetNoFog(false)
+	SetAirStand(false)
+	SetXray(false)
+	SetNpcEsp(false)
+	SetFastPrompt(false)
+	StopSpectate()
+	SetBorder("off")
+end
+
+-----------------------------------------
+-- 8.9 HIỆU ỨNG FE VUI NHỘN (chỉ tác động lên nhân vật / màn hình của bạn)
+-----------------------------------------
+local Fun = {
+	animConn = nil, animSpeed = 3, bounceConn = nil, ghostConn = nil,
+	discoConn = nil, discoCC = nil, beatConn = nil, baseFov = nil,
+	emojiConn = nil, emojiHolder = nil, tagGui = nil, tagText = "", headBig = false,
+	gravityOrig = workspace.Gravity,
+}
+
+-- Animation siêu tốc: tăng tốc mọi animation đang chạy
+local function SetAnimSpeed(on)
+	if Fun.animConn then Fun.animConn:Disconnect() Fun.animConn = nil end
+	local hum = GetHumanoid()
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if not on then
+		if animator then
+			for _, t in ipairs(animator:GetPlayingAnimationTracks()) do t:AdjustSpeed(1) end
+		end
+		return
+	end
+	Fun.animConn = RunService.Heartbeat:Connect(function()
+		local h = GetHumanoid()
+		local a = h and h:FindFirstChildOfClass("Animator")
+		if not a then return end
+		for _, t in ipairs(a:GetPlayingAnimationTracks()) do t:AdjustSpeed(Fun.animSpeed) end
+	end)
+end
+
+-- Lộn nhào một vòng
+local function Backflip()
+	local hum, root = GetHumanoid(), GetRoot()
+	if not hum or not root then return end
+	hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if os.clock() - t0 > 0.7 or not root.Parent then
+			conn:Disconnect()
+			return
+		end
+		root.CFrame = root.CFrame * CFrame.Angles(-(2 * math.pi / 0.7) * dt, 0, 0)
+	end)
+end
+
+-- Trọng lực (Mặt Trăng = thấp)
+local function SetGravity(v)
+	workspace.Gravity = v
+end
+
+-- Bóng nảy: chạm đất là tự nhảy
+local function SetBounce(on)
+	if Fun.bounceConn then Fun.bounceConn:Disconnect() Fun.bounceConn = nil end
+	if not on then return end
+	Fun.bounceConn = RunService.Heartbeat:Connect(function()
+		local hum = GetHumanoid()
+		if hum and hum.FloorMaterial ~= Enum.Material.Air then
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end)
+end
+
+-- Hóa ma: nhân vật nửa trong suốt (LocalTransparencyModifier, không đụng tới tàng hình)
+local function SetGhost(on)
+	if Fun.ghostConn then Fun.ghostConn:Disconnect() Fun.ghostConn = nil end
+	local function apply(v)
+		local char = LocalPlayer.Character
+		if not char then return end
+		for _, d in ipairs(char:GetDescendants()) do
+			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then d.LocalTransparencyModifier = v end
+		end
+	end
+	if on then
+		Fun.ghostConn = RunService.RenderStepped:Connect(function() apply(0.55) end)
+	else
+		apply(0)
+	end
+end
+
+-- Đầu to (R15)
+local function SetBigHead(on)
+	Fun.headBig = on
+	local hum = GetHumanoid()
+	if not hum then return end
+	if hum.RigType ~= Enum.HumanoidRigType.R15 then
+		if on then Notify("Đầu to chỉ dùng được với R15") end
+		return false
+	end
+	local v = hum:FindFirstChild("HeadScale")
+	if v then v.Value = on and 2.5 or CharScale end
+end
+OnRespawn(function()
+	if Fun.headBig then SetBigHead(true) end
+end)
+
+-- Disco ánh sáng (đổi màu chậm, không nhấp nháy mạnh)
+local function SetDisco(on)
+	if Fun.discoConn then Fun.discoConn:Disconnect() Fun.discoConn = nil end
+	if Fun.discoCC then Fun.discoCC:Destroy() Fun.discoCC = nil end
+	if not on then
+		Lighting.Ambient = ShaderOrig.Ambient
+		Lighting.OutdoorAmbient = ShaderOrig.OutdoorAmbient
+		return
+	end
+	Fun.discoCC = New("ColorCorrectionEffect", { Name = "SSS_DiscoCC", Saturation = 0.4 }, Lighting)
+	Fun.discoConn = RunService.RenderStepped:Connect(function()
+		local c = Color3.fromHSV((os.clock() * 0.25) % 1, 0.8, 1)
+		Lighting.Ambient = c
+		Lighting.OutdoorAmbient = c
+		Fun.discoCC.TintColor = Color3.fromHSV((os.clock() * 0.25) % 1, 0.25, 1)
+	end)
+end
+
+-- Camera nhún nhẹ theo nhạc (cần bật nhạc ở tab Nhạc)
+local function SetBeatCam(on)
+	if Fun.beatConn then Fun.beatConn:Disconnect() Fun.beatConn = nil end
+	local cam = workspace.CurrentCamera
+	if not on then
+		if Fun.baseFov and cam then cam.FieldOfView = Fun.baseFov end
+		Fun.baseFov = nil
+		return
+	end
+	Fun.baseFov = cam.FieldOfView
+	Fun.beatConn = RunService.RenderStepped:Connect(function()
+		local snd = Music.sound
+		local loud = (snd and snd.IsPlaying) and snd.PlaybackLoudness or 0
+		local target = Fun.baseFov + math.clamp(loud / 600, 0, 1) * 8
+		cam.FieldOfView = cam.FieldOfView + (target - cam.FieldOfView) * 0.25
+	end)
+end
+
+-- Pháo giấy quanh người
+local function Confetti()
+	local root = GetRoot()
+	if not root then return end
+	local anchor = New("Part", {
+		Name = "SSS_Confetti", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		Transparency = 1, Size = Vector3.one, Position = root.Position + Vector3.new(0, 4, 0),
+	}, workspace)
+	Debris:AddItem(anchor, 4)
+	local e = New("ParticleEmitter", {
+		Texture = SparkleTex,
+		Rate = 0,
+		Lifetime = NumberRange.new(1.5, 2.5),
+		Speed = NumberRange.new(18, 34),
+		SpreadAngle = Vector2.new(180, 180),
+		Acceleration = Vector3.new(0, -22, 0),
+		Drag = 1.5,
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-200, 200),
+		LightEmission = 0.6,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.1), NumberSequenceKeypoint.new(1, 0.4) }),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 80, 80)),
+			ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 60)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(80, 255, 140)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(80, 170, 255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(220, 100, 255)),
+		}),
+	}, anchor)
+	e:Emit(120)
+end
+
+-- Mưa emoji rơi trên màn hình (không chặn bấm)
+local function SetEmojiRain(on)
+	if Fun.emojiConn then Fun.emojiConn:Disconnect() Fun.emojiConn = nil end
+	if Fun.emojiHolder then Fun.emojiHolder:Destroy() Fun.emojiHolder = nil end
+	if not on then return end
+	local holder = New("Frame", {
+		Name = "SSS_EmojiRain", Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1, Active = false, ClipsDescendants = true, ZIndex = 1,
+	}, ScreenGui)
+	Fun.emojiHolder = holder
+	local emojis = { "🎉", "⭐", "🐱", "🌈", "💖", "🍉", "✨", "🎈" }
+	local acc = 0
+	Fun.emojiConn = RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.18 then return end
+		acc = 0
+		local lbl = New("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(math.random(), 0, 0, 0),
+			Size = UDim2.new(0, 36, 0, 36),
+			BackgroundTransparency = 1,
+			Text = emojis[math.random(#emojis)],
+			TextSize = math.random(22, 40),
+		}, holder)
+		local fall = math.random(30, 50) / 10
+		TweenService:Create(lbl, TweenInfo.new(fall, Enum.EasingStyle.Linear),
+			{ Position = UDim2.new(lbl.Position.X.Scale, 0, 1, 50), Rotation = math.random(-180, 180) }):Play()
+		Debris:AddItem(lbl, fall + 0.1)
+	end)
+end
+
+-- Chữ nổi trên đầu (bảy màu)
+local function ClearTag()
+	if Fun.tagGui then Fun.tagGui:Destroy() Fun.tagGui = nil end
+end
+
+local function ApplyTag()
+	ClearTag()
+	local char = LocalPlayer.Character
+	local head = char and char:FindFirstChild("Head")
+	if not head or Fun.tagText == "" then return end
+	local gui = New("BillboardGui", {
+		Name = "SSS_Tag", Adornee = head, Size = UDim2.new(0, 260, 0, 40),
+		StudsOffset = Vector3.new(0, 2.6, 0), AlwaysOnTop = true,
+	}, head)
+	local lbl = New("TextLabel", {
+		Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = Fun.tagText,
+		TextSize = 24, Font = Enum.Font.GothamBlack, TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeTransparency = 0.2,
+	}, gui)
+	Fun.tagGui = gui
+	task.spawn(function()
+		while gui.Parent do
+			lbl.TextColor3 = Color3.fromHSV((os.clock() * 0.4) % 1, 0.8, 1)
+			task.wait()
+		end
+	end)
+end
+
+local function SetTag(text)
+	Fun.tagText = (tostring(text):gsub("^%s+", ""):sub(1, 30))
+	ApplyTag()
+end
+OnRespawn(function() ApplyTag() end)
+
+local function CleanupFun()
+	SetAnimSpeed(false)
+	SetBounce(false)
+	SetGhost(false)
+	SetBigHead(false)
+	SetDisco(false)
+	SetBeatCam(false)
+	SetEmojiRain(false)
+	Fun.tagText = ""
+	ClearTag()
+	SetGravity(Fun.gravityOrig)
+end
+
+-----------------------------------------
+-- 9. ANIMATION MỞ / ĐÓNG / THU NHỎ / XÓA HUB
+-----------------------------------------
+local isExpanded = false
+local isHubOpen = true
+local isAnimating = false
+
+local NormalSize = UDim2.new(0, 480, 0, 300)
+local ExpandedSize = UDim2.new(0, 620, 0, 380)
+
+TweenService:Create(Background, TweenSmooth, { Size = NormalSize }):Play()
+
+local function OpenHub()
+	if isAnimating or isHubOpen then return end
+	isAnimating = true
+	isHubOpen = true
+	Background.Visible = true
+	local targetSize = isExpanded and ExpandedSize or NormalSize
+	local tween = TweenService:Create(Background, TweenSmooth, { Size = targetSize })
+	tween:Play()
+	tween.Completed:Wait()
+	isAnimating = false
+end
+
+local function CloseHub()
+	if isAnimating or not isHubOpen then return end
+	isAnimating = true
+	isHubOpen = false
+	local tween = TweenService:Create(Background, TweenClose, { Size = UDim2.new(0, 0, 0, 0) })
+	tween:Play()
+	tween.Completed:Wait()
+	Background.Visible = false
+	isAnimating = false
+end
+
+local isDestroying = false
+local function DestroyHub()
+	if isDestroying then return end
+	isDestroying = true
+	isAnimating = true
+	CloseSangFly()
+	CleanupFeatures()
+	CleanupVisuals()
+	CleanupBackpack()
+	CleanupMusic()
+	CleanupV35()
+	CleanupWorld()
+	CleanupFun()
+	ResetShader()
+	TweenService:Create(FloatingBtn, TweenClose, { Size = UDim2.new(0, 0, 0, 0) }):Play()
+	local tween = TweenService:Create(Background, TweenClose, { Size = UDim2.new(0, 0, 0, 0) })
+	tween:Play()
+	tween.Completed:Wait()
+	Maid.clean()
+	ScreenGui:Destroy()
+end
+
+HideBtn.MouseButton1Click:Connect(CloseHub)
+
+FloatingBtn.MouseButton1Click:Connect(function()
+	if floatMoved() then return end -- vừa kéo thả thì không tính là bấm
+
+	local bounce = TweenService:Create(FloatingBtn, TweenInfo.new(0.1), { Size = UDim2.new(0, 42, 0, 42) })
+	bounce:Play()
+	bounce.Completed:Connect(function()
+		TweenService:Create(FloatingBtn, TweenInfo.new(0.15, Enum.EasingStyle.Back),
+			{ Size = UDim2.new(0, 50, 0, 50) }):Play()
+	end)
+
+	if isHubOpen then CloseHub() else OpenHub() end
+end)
+
+ZoomBtn.MouseButton1Click:Connect(function()
+	if not isHubOpen then return end
+	isExpanded = not isExpanded
+	if isExpanded then
+		TweenService:Create(Background, TweenSmooth, { Size = ExpandedSize }):Play()
+		ZoomBtn.Text = "□"
+	else
+		TweenService:Create(Background, TweenSmooth, { Size = NormalSize }):Play()
+		ZoomBtn.Text = "+"
+	end
+end)
+
+CloseBtn.MouseButton1Click:Connect(DestroyHub)
+
+-- Phím tắt ẩn / hiện Hub
+Maid.add(UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == Config.ToggleKey then
+		if isHubOpen then CloseHub() else OpenHub() end
+	end
+end))
+
+-----------------------------------------
+-- 9.9 ĐA NGÔN NGỮ (Cài Đặt > Ngôn ngữ)
+-----------------------------------------
+-- Văn bản gốc là tiếng Việt. Tr(text) tra bảng dịch; chuỗi nào chưa có bản dịch thì hiện tiếng Anh, rồi tiếng Việt.
+local LangKeys = {"Quay Phim", "Nhạc", "Người Chơi", "Thế Giới & NPC", "Cài Đặt", "BẬT", "TẮT", "Tàng hình", "Xuyên tường", "Nhảy vô hạn", "Tốc độ chạy", "Sức nhảy", "Lưu checkpoint tại đây", "Quay lại checkpoint", "Hiện đồng hồ", "Bắt đầu / Tạm dừng", "Đặt lại đồng hồ", "Ẩn UI Roblox", "Nhìn trong bóng tối", "Xóa sương mù", "Đứng trên không", "Phát / Tạm dừng", "Âm lượng", "Lặp lại", "Xóa Hub Khỏi Màn Hình", "NGÔN NGỮ"}
+local LangPacks = {
+	["en"] = {"Filming", "Music", "Players", "World & NPC", "Settings", "ON", "OFF", "Invisible", "Noclip", "Infinite Jump", "Walk Speed", "Jump Power", "Save checkpoint here", "Back to checkpoint", "Show timer", "Start / Pause", "Reset timer", "Hide Roblox UI", "Fullbright", "Remove fog", "Air Stand", "Play / Pause", "Volume", "Loop", "Remove Hub", "LANGUAGE"},
+	["es"] = {"Rodaje", "Música", "Jugadores", "Mundo y NPC", "Ajustes", "ON", "OFF", "Invisible", "Atravesar paredes", "Salto infinito", "Velocidad al caminar", "Fuerza de salto", "Guardar punto de control aquí", "Volver al punto de control", "Mostrar cronómetro", "Iniciar / Pausa", "Reiniciar cronómetro", "Ocultar interfaz de Roblox", "Brillo total", "Quitar niebla", "Quedarse en el aire", "Reproducir / Pausa", "Volumen", "Repetir", "Quitar Hub", "IDIOMA"},
+	["pt"] = {"Filmagem", "Música", "Jogadores", "Mundo e NPC", "Configurações", "ON", "OFF", "Invisível", "Atravessar paredes", "Pulo infinito", "Velocidade", "Força do pulo", "Salvar checkpoint aqui", "Voltar ao checkpoint", "Mostrar cronômetro", "Iniciar / Pausar", "Zerar cronômetro", "Ocultar UI do Roblox", "Brilho total", "Remover neblina", "Ficar no ar", "Tocar / Pausar", "Volume", "Repetir", "Remover Hub", "IDIOMA"},
+	["fr"] = {"Tournage", "Musique", "Joueurs", "Monde & PNJ", "Paramètres", "ON", "OFF", "Invisibilité", "Traverser les murs", "Saut infini", "Vitesse de marche", "Force de saut", "Enregistrer le checkpoint ici", "Retour au checkpoint", "Afficher le chrono", "Démarrer / Pause", "Réinitialiser le chrono", "Masquer l'interface Roblox", "Pleine luminosité", "Supprimer le brouillard", "Rester en l'air", "Lecture / Pause", "Volume", "Boucle", "Retirer le Hub", "LANGUE"},
+	["de"] = {"Dreh", "Musik", "Spieler", "Welt & NPC", "Einstellungen", "AN", "AUS", "Unsichtbar", "Durch Wände gehen", "Unendlich springen", "Lauftempo", "Sprungkraft", "Checkpoint hier speichern", "Zurück zum Checkpoint", "Timer anzeigen", "Start / Pause", "Timer zurücksetzen", "Roblox-UI ausblenden", "Volle Helligkeit", "Nebel entfernen", "In der Luft stehen", "Abspielen / Pause", "Lautstärke", "Wiederholen", "Hub entfernen", "SPRACHE"},
+	["it"] = {"Riprese", "Musica", "Giocatori", "Mondo e NPC", "Impostazioni", "ON", "OFF", "Invisibile", "Attraversa i muri", "Salto infinito", "Velocità", "Potenza del salto", "Salva checkpoint qui", "Torna al checkpoint", "Mostra timer", "Avvia / Pausa", "Azzera timer", "Nascondi UI Roblox", "Luminosità massima", "Rimuovi nebbia", "Resta in aria", "Riproduci / Pausa", "Volume", "Ripeti", "Rimuovi Hub", "LINGUA"},
+	["nl"] = {"Opnames", "Muziek", "Spelers", "Wereld & NPC", "Instellingen", "AAN", "UIT", "Onzichtbaar", "Door muren lopen", "Oneindig springen", "Loopsnelheid", "Sprongkracht", "Checkpoint hier opslaan", "Terug naar checkpoint", "Timer tonen", "Start / Pauze", "Timer resetten", "Roblox-UI verbergen", "Volle helderheid", "Mist verwijderen", "In de lucht staan", "Afspelen / Pauze", "Volume", "Herhalen", "Hub verwijderen", "TAAL"},
+	["pl"] = {"Nagrywanie", "Muzyka", "Gracze", "Świat i NPC", "Ustawienia", "WŁ", "WYŁ", "Niewidzialność", "Przenikanie przez ściany", "Nieskończony skok", "Prędkość chodu", "Siła skoku", "Zapisz checkpoint tutaj", "Wróć do checkpointu", "Pokaż stoper", "Start / Pauza", "Zeruj stoper", "Ukryj UI Roblox", "Pełna jasność", "Usuń mgłę", "Stój w powietrzu", "Odtwórz / Pauza", "Głośność", "Zapętl", "Usuń Hub", "JĘZYK"},
+	["ru"] = {"Съёмка", "Музыка", "Игроки", "Мир и NPC", "Настройки", "ВКЛ", "ВЫКЛ", "Невидимость", "Сквозь стены", "Бесконечный прыжок", "Скорость ходьбы", "Сила прыжка", "Сохранить чекпоинт здесь", "Вернуться к чекпоинту", "Показать таймер", "Старт / Пауза", "Сбросить таймер", "Скрыть интерфейс Roblox", "Полная яркость", "Убрать туман", "Стоять в воздухе", "Играть / Пауза", "Громкость", "Повтор", "Удалить Hub", "ЯЗЫК"},
+	["uk"] = {"Зйомка", "Музика", "Гравці", "Світ і NPC", "Налаштування", "УВІМК", "ВИМК", "Невидимість", "Крізь стіни", "Нескінченний стрибок", "Швидкість ходьби", "Сила стрибка", "Зберегти чекпоінт тут", "Повернутися до чекпоінта", "Показати таймер", "Старт / Пауза", "Скинути таймер", "Сховати інтерфейс Roblox", "Повна яскравість", "Прибрати туман", "Стояти в повітрі", "Грати / Пауза", "Гучність", "Повтор", "Видалити Hub", "МОВА"},
+	["tr"] = {"Çekim", "Müzik", "Oyuncular", "Dünya ve NPC", "Ayarlar", "AÇIK", "KAPALI", "Görünmezlik", "Duvardan geçme", "Sonsuz zıplama", "Yürüme hızı", "Zıplama gücü", "Kontrol noktasını buraya kaydet", "Kontrol noktasına dön", "Zamanlayıcıyı göster", "Başlat / Duraklat", "Zamanlayıcıyı sıfırla", "Roblox arayüzünü gizle", "Tam parlaklık", "Sisi kaldır", "Havada dur", "Oynat / Duraklat", "Ses", "Tekrarla", "Hub'ı kaldır", "DİL"},
+	["ar"] = {"التصوير", "الموسيقى", "اللاعبون", "العالم و NPC", "الإعدادات", "تشغيل", "إيقاف", "الاختفاء", "اختراق الجدران", "قفز لا نهائي", "سرعة المشي", "قوة القفز", "حفظ نقطة الحفظ هنا", "العودة إلى نقطة الحفظ", "إظهار المؤقت", "ابدأ / إيقاف مؤقت", "إعادة ضبط المؤقت", "إخفاء واجهة Roblox", "إضاءة كاملة", "إزالة الضباب", "الوقوف في الهواء", "تشغيل / إيقاف مؤقت", "مستوى الصوت", "تكرار", "إزالة Hub", "اللغة"},
+	["hi"] = {"फ़िल्मांकन", "संगीत", "खिलाड़ी", "दुनिया और NPC", "सेटिंग्स", "चालू", "बंद", "अदृश्य", "दीवार पार", "अनंत कूद", "चलने की गति", "कूदने की शक्ति", "यहाँ चेकपॉइंट सहेजें", "चेकपॉइंट पर वापस जाएँ", "टाइमर दिखाएँ", "शुरू / रोकें", "टाइमर रीसेट करें", "Roblox UI छिपाएँ", "पूरी रोशनी", "कोहरा हटाएँ", "हवा में खड़े हों", "चलाएँ / रोकें", "आवाज़", "दोहराएँ", "Hub हटाएँ", "भाषा"},
+	["th"] = {"ถ่ายทำ", "เพลง", "ผู้เล่น", "โลกและ NPC", "ตั้งค่า", "เปิด", "ปิด", "ล่องหน", "ทะลุกำแพง", "กระโดดไม่จำกัด", "ความเร็วเดิน", "พลังกระโดด", "บันทึกเช็กพอยต์ที่นี่", "กลับไปเช็กพอยต์", "แสดงนาฬิกาจับเวลา", "เริ่ม / หยุดชั่วคราว", "รีเซ็ตนาฬิกา", "ซ่อน UI ของ Roblox", "สว่างเต็มที่", "ลบหมอก", "ยืนกลางอากาศ", "เล่น / หยุดชั่วคราว", "ระดับเสียง", "เล่นซ้ำ", "ลบ Hub", "ภาษา"},
+	["id"] = {"Pengambilan Video", "Musik", 
